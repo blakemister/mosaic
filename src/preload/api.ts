@@ -1,5 +1,6 @@
-import { IpcChannel, PtyChannel } from '@shared/types';
+import { CanvasChannel, IpcChannel, PtyChannel } from '@shared/types';
 import type { MosaicApi, PtyData, PtyExit, Unsubscribe } from '@shared/types';
+import type { CanvasState } from '@shared/canvas';
 
 /**
  * The minimal IPC transport the API needs, injected so the channel wiring is
@@ -21,5 +22,10 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
     kill: (msg) => t.send(PtyChannel.Kill, msg),
     onData: (listener) => t.on(PtyChannel.Data, (...args) => listener(args[0] as PtyData)),
     onExit: (listener) => t.on(PtyChannel.Exit, (...args) => listener(args[0] as PtyExit)),
+  },
+  canvas: {
+    getState: () => t.invoke(CanvasChannel.GetState) as Promise<CanvasState>,
+    dispatch: (action) => t.send(CanvasChannel.Action, action),
+    onState: (listener) => t.on(CanvasChannel.State, (...args) => listener(args[0] as CanvasState)),
   },
 });

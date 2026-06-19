@@ -1,11 +1,14 @@
 import { BrowserWindow, ipcMain } from 'electron';
-import { PtyChannel } from '@shared/types';
+import { CanvasChannel, PtyChannel } from '@shared/types';
 import type { PtyData, PtyExit, PtyInput, PtyKill, PtyResize, PtySpawnRequest } from '@shared/types';
+import type { CanvasAction } from '@shared/canvas';
 import { PtyManager } from './pty-manager';
+import type { CanvasStore } from './canvas-store';
 
 /**
- * Broadcast a PTY event to every live window. In M1 there is one window; once
- * spanning lands (M3) this is what fans output out to every window of a canvas.
+ * Broadcast a PTY event to every live window. When a node straddles a seam its
+ * PTY output must reach both windows of the canvas, so the simplest correct
+ * thing is to fan out to all windows; each renderer filters by pty id.
  */
 const broadcast = (channel: string, payload: PtyData | PtyExit): void => {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -29,4 +32,10 @@ export const registerPtyIpc = (): PtyManager => {
   ipcMain.on(PtyChannel.Kill, (_event, msg: PtyKill) => manager.kill(msg.id));
 
   return manager;
+};
+
+/** Wire the renderer↔CanvasStore channels: fetch the snapshot, dispatch actions. */
+export const registerCanvasIpc = (store: CanvasStore): void => {
+  ipcMain.handle(CanvasChannel.GetState, () => store.state);
+  ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => store.dispatch(action));
 };

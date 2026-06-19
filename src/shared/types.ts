@@ -5,6 +5,8 @@
  * Canvas / Assignment in M2 / M3).
  */
 
+import type { CanvasAction, CanvasState } from './canvas';
+
 /** Renderer→main request/response channels (ipcRenderer.invoke / ipcMain.handle). */
 export const IpcChannel = {
   /** Liveness round-trip used by the smoke test. */
@@ -85,6 +87,22 @@ export type DisplaySet = {
   primaryFingerprint: string | null;
 };
 
+// ───────────────────────────── canvas (M3) ─────────────────────────────────
+// The canvas world (assignments, cameras, nodes) lives in main as the single
+// source of truth; renderers mirror it. State is pushed full-snapshot on every
+// change — it's small, and pan/zoom must stay <16ms (SPEC criterion 6).
+
+export const CanvasChannel = {
+  /** renderer → main (invoke): fetch the current CanvasState (on window mount). */
+  GetState: 'canvas:get-state',
+  /** renderer → main (send): apply a CanvasAction to the source of truth. */
+  Action: 'canvas:action',
+  /** main → renderer (send): the new CanvasState after any change. */
+  State: 'canvas:state',
+} as const;
+
+export type CanvasChannelName = (typeof CanvasChannel)[keyof typeof CanvasChannel];
+
 // ───────────────────────────── window.mosaic ───────────────────────────────
 
 /** The typed surface the preload exposes on `window.mosaic`. */
@@ -103,5 +121,13 @@ export type MosaicApi = {
     onData: (listener: (msg: PtyData) => void) => Unsubscribe;
     /** Subscribe to PTY exit; returns an unsubscribe. */
     onExit: (listener: (msg: PtyExit) => void) => Unsubscribe;
+  };
+  canvas: {
+    /** Fetch the current canvas state (renderer mount). */
+    getState: () => Promise<CanvasState>;
+    /** Dispatch an action to the main-process source of truth. */
+    dispatch: (action: CanvasAction) => void;
+    /** Subscribe to canvas-state pushes; returns an unsubscribe. */
+    onState: (listener: (state: CanvasState) => void) => Unsubscribe;
   };
 };

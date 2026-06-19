@@ -99,7 +99,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ## M3 — Canvas engine (the meat · sequential, after T3.1)
 
-- [ ] **T3.2 — CanvasStore + IPC sync + renderer mirror**
+- [x] **T3.2 — CanvasStore + IPC sync + renderer mirror**
   - Acceptance: main holds the source-of-truth (canvases, monitor→canvas assignments, nodes at
     world coords, per-canvas camera) and broadcasts diffs; a Zustand store in each renderer
     subscribes to its canvas slice; reducer logic unit-tested.

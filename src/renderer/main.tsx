@@ -1,7 +1,8 @@
-import { type CSSProperties } from 'react';
+import { type CSSProperties, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { APP_NAME } from '@shared/constants';
 import { TerminalPane } from './terminal/TerminalPane';
+import { connectCanvasStore, useCanvasStore } from './store';
 
 // Each window is pinned to one monitor; the main process passes that monitor's
 // id as a URL param (?displayId=…) instead of a new IPC channel. Read it once at
@@ -12,16 +13,28 @@ const title = displayId ? `${APP_NAME} · ${displayId}` : APP_NAME;
 // Windows are pinned per monitor by the WindowManager, so the title bar is a
 // static label: no drag (it would un-pin the window) and no close button (it
 // would orphan a monitor). Quit via the dev terminal or Alt+F4.
-const App = () => (
-  <div style={styles.root}>
-    <header style={styles.titlebar}>
-      <span style={styles.brand}>{title}</span>
-    </header>
-    <main style={styles.body}>
-      <TerminalPane />
-    </main>
-  </div>
-);
+const App = () => {
+  useEffect(() => {
+    const unsubscribe = connectCanvasStore();
+    // Read-only E2E seam for the canvas mirror.
+    window.__canvasState = () => useCanvasStore.getState().canvas;
+    return () => {
+      unsubscribe();
+      delete window.__canvasState;
+    };
+  }, []);
+
+  return (
+    <div style={styles.root}>
+      <header style={styles.titlebar}>
+        <span style={styles.brand}>{title}</span>
+      </header>
+      <main style={styles.body}>
+        <TerminalPane />
+      </main>
+    </div>
+  );
+};
 
 const styles: Record<string, CSSProperties> = {
   root: {

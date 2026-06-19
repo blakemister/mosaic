@@ -1,0 +1,91 @@
+import { describe, it, expect } from 'vitest';
+import {
+  applyCanvasAction,
+  createCanvasState,
+  DEFAULT_CAMERA,
+  type CanvasNode,
+  type CanvasState,
+} from '../../src/shared/canvas';
+
+const node = (id: string, canvasId = 'main', x = 0, y = 0): CanvasNode => ({
+  id,
+  canvasId,
+  x,
+  y,
+  width: 800,
+  height: 480,
+  ptyId: id,
+});
+
+describe('applyCanvasAction', () => {
+  describe('assignMonitor', () => {
+    it('assigns a monitor and creates the canvas camera on first use', () => {
+      const next = applyCanvasAction(createCanvasState(), {
+        type: 'assignMonitor',
+        displayId: 'd1',
+        canvasId: 'main',
+      });
+      expect(next.assignments).toEqual({ d1: 'main' });
+      expect(next.cameras.main).toEqual(DEFAULT_CAMERA);
+    });
+
+    it('a second monitor on the same canvas reuses the one camera', () => {
+      let s = applyCanvasAction(createCanvasState(), { type: 'assignMonitor', displayId: 'd1', canvasId: 'main' });
+      const cameraRef = s.cameras.main;
+      s = applyCanvasAction(s, { type: 'assignMonitor', displayId: 'd2', canvasId: 'main' });
+      expect(s.assignments).toEqual({ d1: 'main', d2: 'main' });
+      expect(s.cameras.main).toBe(cameraRef); // unchanged reference
+    });
+
+    it('reassigning a monitor moves it to the new canvas (and seeds that camera)', () => {
+      let s = applyCanvasAction(createCanvasState(), { type: 'assignMonitor', displayId: 'd1', canvasId: 'main' });
+      s = applyCanvasAction(s, { type: 'assignMonitor', displayId: 'd1', canvasId: 'other' });
+      expect(s.assignments).toEqual({ d1: 'other' });
+      expect(s.cameras.other).toEqual(DEFAULT_CAMERA);
+    });
+  });
+
+  describe('setCamera', () => {
+    it('sets a canvas camera independently of others', () => {
+      let s = applyCanvasAction(createCanvasState(), { type: 'assignMonitor', displayId: 'd1', canvasId: 'a' });
+      s = applyCanvasAction(s, { type: 'assignMonitor', displayId: 'd2', canvasId: 'b' });
+      s = applyCanvasAction(s, { type: 'setCamera', canvasId: 'a', camera: { panX: 100, panY: 50, zoom: 2 } });
+      expect(s.cameras.a).toEqual({ panX: 100, panY: 50, zoom: 2 });
+      expect(s.cameras.b).toEqual(DEFAULT_CAMERA); // untouched
+    });
+  });
+
+  describe('nodes', () => {
+    it('adds a node', () => {
+      const s = applyCanvasAction(createCanvasState(), { type: 'addNode', node: node('n1') });
+      expect(s.nodes.n1).toEqual(node('n1'));
+    });
+
+    it('moves an existing node', () => {
+      let s = applyCanvasAction(createCanvasState(), { type: 'addNode', node: node('n1') });
+      s = applyCanvasAction(s, { type: 'moveNode', id: 'n1', x: 1200, y: -300 });
+      expect(s.nodes.n1).toMatchObject({ x: 1200, y: -300 });
+    });
+
+    it('removes a node', () => {
+      let s = applyCanvasAction(createCanvasState(), { type: 'addNode', node: node('n1') });
+      s = applyCanvasAction(s, { type: 'removeNode', id: 'n1' });
+      expect(s.nodes.n1).toBeUndefined();
+    });
+
+    it('moving or removing a missing node is a no-op (same reference)', () => {
+      const s = applyCanvasAction(createCanvasState(), { type: 'addNode', node: node('n1') });
+      expect(applyCanvasAction(s, { type: 'moveNode', id: 'ghost', x: 1, y: 1 })).toBe(s);
+      expect(applyCanvasAction(s, { type: 'removeNode', id: 'ghost' })).toBe(s);
+    });
+  });
+
+  it('never mutates the input state', () => {
+    const base: CanvasState = createCanvasState();
+    const frozen = Object.freeze(base);
+    // Each action against a frozen state must not throw (no in-place writes).
+    expect(() => applyCanvasAction(frozen, { type: 'assignMonitor', displayId: 'd1', canvasId: 'main' })).not.toThrow();
+    expect(() => applyCanvasAction(frozen, { type: 'addNode', node: node('n1') })).not.toThrow();
+    expect(base).toEqual(createCanvasState()); // original still empty
+  });
+});
