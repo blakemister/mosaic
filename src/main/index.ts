@@ -4,6 +4,7 @@ import { IpcChannel } from '@shared/types';
 import type { DisplaySet } from '@shared/types';
 import { createCanvasState, DEFAULT_BEZEL_PX, type DisplayGeometry } from '@shared/canvas';
 import { groupByCanvas } from '@shared/geometry';
+import { shouldEnterWorkspace } from '@shared/launch';
 import { registerCanvasIpc, registerPtyIpc } from './ipc';
 import { CanvasStore } from './canvas-store';
 import { DisplayManager } from './display-manager';
@@ -78,9 +79,14 @@ void app.whenReady().then(() => {
   // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');
   const saved = loadLayout(layoutPath);
-  // The launch screen (the control plane) opens on every launch; the user enters
-  // the workspace from there, and the wordmark reopens it.
-  const canvasStore = new CanvasStore(createCanvasState(), DEFAULT_BEZEL_PX);
+  // First run shows the launch/control screen; returning users (a saved layout
+  // exists) open straight into their workspace. The wordmark reopens it on
+  // demand. Flip ALWAYS_SHOW_LAUNCH in @shared/launch to force it every launch.
+  const canvasStore = new CanvasStore(
+    createCanvasState(),
+    DEFAULT_BEZEL_PX,
+    shouldEnterWorkspace(saved !== null),
+  );
   const displayManager = new DisplayManager();
 
   // Fingerprint→canvas map carried across sessions. Merged (not replaced) on save
