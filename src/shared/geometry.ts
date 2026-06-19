@@ -182,22 +182,36 @@ export type GroupedMonitor = {
 /** A canvas and all the monitors mapped to it, sharing one continuous plane. */
 export type CanvasGroup = {
   canvasId: string;
-  /** The group's anchor (leftmost, tie-break topmost). */
+  /**
+   * The shared GLOBAL-frame anchor — the leftmost monitor across ALL present
+   * displays (tie-break topmost), identical for every group. Offsets are
+   * measured against it (not a per-group anchor) so a monitor's view stays put
+   * when monitors join or leave its canvas.
+   */
   anchor: Bounds;
   /** Every monitor on this canvas, each with its world offset. */
   monitors: GroupedMonitor[];
 };
 
 /**
- * Group displays by canvas id and, for each canvas, pick its anchor and compute
- * every monitor's {@link monitorWorldOffset}. This is the live mapping the
- * window/render layers consume; re-running it after a reassignment recomputes
- * groups, anchors, and offsets (success-criterion #1 "live reassignment").
+ * Group displays by canvas id and give every monitor its {@link monitorWorldOffset}.
+ * This is the live mapping the window/render layers consume.
+ *
+ * Offsets are computed in ONE global frame anchored over **all** present
+ * displays — not per canvas group — so a monitor's offset depends only on its
+ * own physical position, never on which canvas it currently shares. That's what
+ * keeps a canvas's layout stable across reassignment (success-criterion #1):
+ * pulling a monitor off a canvas leaves the monitors that stay exactly where
+ * they were, and dropping it back restores the identical layout. A per-group
+ * anchor instead flips when the group's leftmost monitor leaves, sliding every
+ * remaining view to a new region of the plane.
  *
  * Insertion order of distinct canvas ids is preserved; monitors keep their input
  * order within a group. Pure — same input always yields the same output.
  */
 export const groupByCanvas = (displays: DisplayInput[], bezelPx: number): CanvasGroup[] => {
+  if (displays.length === 0) return [];
+
   const order: string[] = [];
   const byCanvas = new Map<string, DisplayInput[]>();
   for (const d of displays) {
@@ -209,15 +223,18 @@ export const groupByCanvas = (displays: DisplayInput[], bezelPx: number): Canvas
     }
   }
 
+  // One frame shared by every canvas: anchor + seam-counting span ALL monitors,
+  // so canvas assignment can't move any monitor's view.
+  const allBounds = displays.map((d) => d.bounds);
+  const anchor = pickAnchor(allBounds);
+
   return order.map((canvasId) => {
     const members = byCanvas.get(canvasId) ?? [];
-    const bounds = members.map((m) => m.bounds);
-    const anchor = pickAnchor(bounds);
     const monitors: GroupedMonitor[] = members.map((m) => ({
       id: m.id,
       bounds: m.bounds,
       scaleFactor: m.scaleFactor,
-      worldOffset: monitorWorldOffset(m.bounds, anchor, bezelPx, bounds),
+      worldOffset: monitorWorldOffset(m.bounds, anchor, bezelPx, allBounds),
     }));
     return { canvasId, anchor, monitors };
   });

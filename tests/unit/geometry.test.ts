@@ -223,7 +223,7 @@ describe('groupByCanvas', () => {
     expect(g?.monitors.find((m) => m.id === 'PRIMARY')?.worldOffset).toEqual({ x: 1920, y: 0 });
   });
 
-  it('two canvases stay independent, each with its own anchor + offsets', () => {
+  it('two canvases share one stable global frame; each keeps its real offsets', () => {
     const displays: DisplayInput[] = [
       display('A', 'c1', mon(0, 0)),
       display('B', 'c1', mon(1920, 0)),
@@ -231,15 +231,17 @@ describe('groupByCanvas', () => {
     ];
     const groups = groupByCanvas(displays, 50);
     expect(groups.map((g) => g.canvasId)).toEqual(['c1', 'c2']);
-    // c1: two monitors, second is one seam right.
+    // All offsets sit in one global frame anchored at the leftmost monitor (A),
+    // so a monitor's offset is its physical position regardless of its canvas.
     expect(groups[0]?.monitors.map((m) => m.worldOffset)).toEqual([
       { x: 0, y: 0 },
       { x: 1970, y: 0 },
     ]);
-    // c2: a lone monitor → its own anchor, zero offset (3840 is irrelevant).
+    // c2's lone monitor keeps its real offset (two seams right of A), NOT zero —
+    // that's what makes its view stay put when monitors join or leave c2.
     expect(groups[1]?.monitors).toHaveLength(1);
-    expect(groups[1]?.anchor.x).toBe(3840);
-    expect(groups[1]?.monitors[0]?.worldOffset).toEqual({ x: 0, y: 0 });
+    expect(groups[1]?.anchor.x).toBe(0); // the shared global anchor (A)
+    expect(groups[1]?.monitors[0]?.worldOffset).toEqual({ x: 3940, y: 0 });
   });
 
   it('preserves canvas-id insertion order and monitor order within a group', () => {
@@ -253,34 +255,50 @@ describe('groupByCanvas', () => {
     expect(groups[0]?.monitors.map((m) => m.id)).toEqual(['A', 'C']);
   });
 
-  it('live reassignment: moving a monitor between canvases recomputes groups/anchors/offsets', () => {
-    // Initial: B and C share c1 (B anchors); A is alone on c2.
-    const before: DisplayInput[] = [
-      display('A', 'c2', mon(0, 0)),
+  it('reassigning one monitor leaves the OTHERS on the old canvas exactly where they were', () => {
+    // Blake's scenario: all three monitors on c1. Pull one off to c2; the two
+    // that stay on c1 must NOT move. World offsets live in a stable global frame
+    // (anchored over all present monitors), so they depend only on a monitor's
+    // own physical position — never on which canvas it currently shares.
+    const all: DisplayInput[] = [
+      display('A', 'c1', mon(0, 0)),
       display('B', 'c1', mon(1920, 0)),
       display('C', 'c1', mon(3840, 0)),
     ];
-    const g0 = groupByCanvas(before, 50);
-    const c1Before = g0.find((g) => g.canvasId === 'c1');
-    expect(c1Before?.anchor.x).toBe(1920); // B is leftmost of {B,C}
-    expect(c1Before?.monitors.map((m) => m.worldOffset)).toEqual([
-      { x: 0, y: 0 }, // B (anchor)
-      { x: 1970, y: 0 }, // C (one seam right of B)
-    ]);
+    const offsetsOf = (groups: ReturnType<typeof groupByCanvas>, canvasId: string) =>
+      Object.fromEntries(
+        (groups.find((g) => g.canvasId === canvasId)?.monitors ?? []).map((m) => [m.id, m.worldOffset]),
+      );
 
-    // Reassign A from c2 → c1. Now {A,B,C} share c1 and A (x=0) becomes anchor.
-    const after: DisplayInput[] = before.map((d) =>
-      d.id === 'A' ? { ...d, canvasId: 'c1' } : d,
-    );
-    const g1 = groupByCanvas(after, 50);
-    expect(g1.map((g) => g.canvasId)).toEqual(['c1']); // c2 disappeared
-    const c1After = g1[0];
-    expect(c1After?.anchor.x).toBe(0); // anchor flips to A
-    expect(c1After?.monitors.map((m) => ({ id: m.id, off: m.worldOffset }))).toEqual([
-      { id: 'A', off: { x: 0, y: 0 } }, // anchor
-      { id: 'B', off: { x: 1970, y: 0 } }, // one seam
-      { id: 'C', off: { x: 3940, y: 0 } }, // two seams
-    ]);
+    const shared = offsetsOf(groupByCanvas(all, 50), 'c1');
+    expect(shared).toEqual({ A: { x: 0, y: 0 }, B: { x: 1970, y: 0 }, C: { x: 3940, y: 0 } });
+
+    // Move C → c2. A and B stay on c1 and keep their exact offsets (no jump).
+    const split = all.map((d) => (d.id === 'C' ? { ...d, canvasId: 'c2' } : d));
+    const afterSplit = offsetsOf(groupByCanvas(split, 50), 'c1');
+    expect(afterSplit.A).toEqual(shared.A);
+    expect(afterSplit.B).toEqual(shared.B);
+
+    // Move C back → c1. The whole layout is identical to before it left.
+    expect(offsetsOf(groupByCanvas(all, 50), 'c1')).toEqual(shared);
+  });
+
+  it('pulling the LEFTMOST monitor off a canvas does not shift the rest', () => {
+    // The hardest case for the old group-anchor model: removing the anchor used
+    // to flip every remaining offset. In the global frame, B and C are pinned.
+    const all: DisplayInput[] = [
+      display('A', 'c1', mon(0, 0)),
+      display('B', 'c1', mon(1920, 0)),
+      display('C', 'c1', mon(3840, 0)),
+    ];
+    const before = groupByCanvas(all, 50).find((g) => g.canvasId === 'c1');
+    const bBefore = before?.monitors.find((m) => m.id === 'B')?.worldOffset;
+    const cBefore = before?.monitors.find((m) => m.id === 'C')?.worldOffset;
+
+    const moved = all.map((d) => (d.id === 'A' ? { ...d, canvasId: 'c2' } : d));
+    const after = groupByCanvas(moved, 50).find((g) => g.canvasId === 'c1');
+    expect(after?.monitors.find((m) => m.id === 'B')?.worldOffset).toEqual(bBefore);
+    expect(after?.monitors.find((m) => m.id === 'C')?.worldOffset).toEqual(cBefore);
   });
 });
 

@@ -54,6 +54,8 @@ describe('viewForDisplay', () => {
     );
     expect(viewForDisplay(s, 'A')?.nodes.map((n) => n.id)).toEqual(['na']);
     expect(viewForDisplay(s, 'B')?.nodes).toEqual([]); // B is on 'other' — sees nothing from 'main'
-    expect(viewForDisplay(s, 'B')?.physicalOffset).toEqual({ x: 0, y: 0 }); // B anchors its own canvas
+    // B keeps its real physical offset in the shared global frame (NOT reset to
+    // zero), so moving it to its own canvas doesn't shift its view.
+    expect(viewForDisplay(s, 'B')?.physicalOffset).toEqual({ x: 1970, y: 0 });
   });
 });
