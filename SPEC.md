@@ -28,6 +28,17 @@ canvas and watch a terminal flow continuously across the bezel seam between them
   canvas nodes (embedded web views); the "Auth sign-in" workflow-pool concept and render
   previews from the design.
 
+#### Future work (out of scope for v1 — needs research before speccing)
+Captured so it isn't lost; each needs design/research first:
+- **Node resizing model** — how a terminal/node is resized on the canvas: resize handles, live
+  reflow + SIGWINCH on resize, min/max sizes, snapping, and whether a node's size is fixed in
+  world units or screen pixels. Nodes are a fixed size today; the resize UX and how it interacts
+  with zoom and bezel-spanning is open.
+- **Browser nodes with responsive presets** — browsers as canvas nodes (see "Maybe later") with
+  built-in **desktop / mobile viewport presets**, where the viewport is *also* **fully adjustable**
+  (arbitrary width/height, device-emulation style) — not just the presets. How presets and free
+  resize coexist, and how a browser node reflows its content, is the question to research.
+
 ## The core model (confirmed with user)
 
 Monitors are **viewports**; canvases are the **documents**. A live, reassignable many-to-one map.
