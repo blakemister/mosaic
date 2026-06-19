@@ -53,6 +53,38 @@ export type PtyExit = { id: string; exitCode: number; signal?: number };
 /** Returned by event subscriptions so the renderer can detach the listener. */
 export type Unsubscribe = () => void;
 
+// ───────────────────────────── Displays ────────────────────────────────────
+// A normalized view of the OS display layout. The main-process DisplayManager
+// reads Electron's `screen` and maps each native display onto this shape; the
+// fingerprint (label + resolution + position) is stable across reboot/replug so
+// monitor→canvas assignments survive (SPEC §Baked-in defaults). `bounds` is
+// defined structurally here on purpose — geometry.ts owns the canonical
+// `Bounds`; the two are unified in M3.
+
+/** One display in the OS virtual-desktop coordinate space. */
+export type Display = {
+  /** Electron's per-session numeric display id, stringified. Volatile across reboots. */
+  id: string;
+  /** Human-readable monitor label (e.g. the vendor/model or seat name). */
+  label: string;
+  /** Position + size in the OS virtual-desktop (DIP) space — the Windows arrangement. */
+  bounds: { x: number; y: number; width: number; height: number };
+  /** DPI scale (1 = 100%, 1.5 = 150%, …). */
+  scaleFactor: number;
+  /** Clockwise rotation in degrees: 0 | 90 | 180 | 270. */
+  rotation: number;
+  /** Stable identity (label + resolution + position) for persisting assignments. */
+  fingerprint: string;
+};
+
+/** The normalized collection of displays emitted by the DisplayManager. */
+export type DisplaySet = {
+  /** Every display, in a stable order (by bounds, leftmost-topmost first). */
+  displays: Display[];
+  /** Fingerprint of the display whose `id` matches Electron's primary display. */
+  primaryFingerprint: string | null;
+};
+
 // ───────────────────────────── window.mosaic ───────────────────────────────
 
 /** The typed surface the preload exposes on `window.mosaic`. */

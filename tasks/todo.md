@@ -64,7 +64,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ## M2 — Multi-monitor pinning (parallelizable with M1 · sequential within)
 
-- [ ] **T2.1 — DisplayManager (main)**
+- [x] **T2.1 — DisplayManager (main)**
   - Acceptance: enumerates all displays with `bounds`, `scaleFactor`, `rotation`, `label`; builds
     a **stable fingerprint** (label + resolution + position); watches `display-added` /
     `display-removed` / `display-metrics-changed` and emits a normalized DisplaySet; fingerprint
