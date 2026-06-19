@@ -75,22 +75,31 @@ void app.whenReady().then(() => {
   registerIpc();
   const ptyManager = registerPtyIpc();
 
-  // Source of truth for the canvas world. Seed default assignments before any
-  // window exists so the first snapshot each renderer fetches is complete.
+  // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');
   const canvasStore = new CanvasStore();
   const displayManager = new DisplayManager();
 
-  // Restore saved monitor→canvas assignments + cameras, matched by fingerprint.
   const saved = loadLayout(layoutPath);
-  if (saved) {
-    const restored = fromFingerprintAssignments(saved.assignmentsByFingerprint, displayManager.displaySet.displays);
-    for (const [displayId, canvasId] of Object.entries(restored)) {
-      canvasStore.dispatch({ type: 'assignMonitor', displayId, canvasId });
+  // Fingerprint→canvas map carried across sessions. Merged (not replaced) on save
+  // so a monitor unplugged at save time keeps its mapping for the next replug.
+  let persistedAssignments: Record<string, string> = saved?.assignmentsByFingerprint ?? {};
+
+  /** Assign any present-but-unassigned monitor to its saved canvas (by fingerprint). */
+  const restoreSavedAssignments = (set: DisplaySet): void => {
+    const byId = fromFingerprintAssignments(persistedAssignments, set.displays);
+    for (const [displayId, canvasId] of Object.entries(byId)) {
+      if (!canvasStore.state.assignments[displayId]) {
+        canvasStore.dispatch({ type: 'assignMonitor', displayId, canvasId });
+      }
     }
-    for (const [canvasId, camera] of Object.entries(saved.cameras)) {
-      canvasStore.dispatch({ type: 'setCamera', canvasId, camera });
-    }
+  };
+
+  // Startup restore: assignments first, then cameras (a separate loop, so the
+  // default camera assignMonitor seeds is overwritten by the restored one).
+  restoreSavedAssignments(displayManager.displaySet);
+  for (const [canvasId, camera] of Object.entries(saved?.cameras ?? {})) {
+    canvasStore.dispatch({ type: 'setCamera', canvasId, camera });
   }
 
   ensureAssigned(canvasStore, displayManager.displaySet);
@@ -98,18 +107,29 @@ void app.whenReady().then(() => {
   canvasStore.setDisplays(toGeometry(displayManager.displaySet));
   registerCanvasIpc(canvasStore);
 
-  // Persist the layout (debounced) whenever assignments or cameras change.
+  // Persist layout. Assignments are low-frequency + important → saved immediately;
+  // cameras are high-frequency (pan/zoom) → debounced; node edits aren't persisted.
   const fingerprintOf = (displayId: string): string | undefined =>
     displayManager.displaySet.displays.find((d) => d.id === displayId)?.fingerprint;
-  const persistNow = (): void =>
-    saveLayout(layoutPath, {
-      assignmentsByFingerprint: toFingerprintAssignments(canvasStore.state.assignments, fingerprintOf),
-      cameras: canvasStore.state.cameras,
-    });
+  const persistNow = (): void => {
+    persistedAssignments = {
+      ...persistedAssignments,
+      ...toFingerprintAssignments(canvasStore.state.assignments, fingerprintOf),
+    };
+    const liveCanvases = new Set(Object.values(persistedAssignments));
+    const cameras = Object.fromEntries(
+      Object.entries(canvasStore.state.cameras).filter(([canvasId]) => liveCanvases.has(canvasId)),
+    );
+    saveLayout(layoutPath, { assignmentsByFingerprint: persistedAssignments, cameras });
+  };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  canvasStore.setOnChange(() => {
+  const scheduleSave = (): void => {
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(persistNow, 500);
+    saveTimer = setTimeout(persistNow, 250);
+  };
+  canvasStore.setOnChange((action) => {
+    if (action.type === 'assignMonitor') persistNow();
+    else if (action.type === 'setCamera') scheduleSave();
   });
 
   // One frameless window per physical monitor, pinned to its bounds; reconciled
@@ -117,8 +137,10 @@ void app.whenReady().then(() => {
   const windowManager = new WindowManager();
   windowManager.start(displayManager);
 
-  // Keep assignments complete as monitors come and go.
+  // Keep assignments complete as monitors come and go; a replugged monitor
+  // reclaims its saved canvas before the default fills any gaps.
   displayManager.onChange((set) => {
+    restoreSavedAssignments(set);
     ensureAssigned(canvasStore, set);
     seedNodes(canvasStore, set);
     canvasStore.setDisplays(toGeometry(set));

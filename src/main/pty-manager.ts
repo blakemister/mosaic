@@ -26,11 +26,14 @@ export class PtyManager {
     this.#events = events;
   }
 
-  /** Spawn a PTY. Throws on a duplicate id (a programmer error worth surfacing). */
+  /**
+   * Spawn a PTY for `id`, or no-op if one already exists. A node's PTY is spawned
+   * once and attached by every window of its canvas, so spawn is idempotent: the
+   * first window to mount the pane creates it; later mounts (other windows, or
+   * the same window re-rendering the node after a reassignment) just re-attach.
+   */
   spawn(req: PtySpawnRequest): void {
-    if (this.#ptys.has(req.id)) {
-      throw new Error(`PtyManager: pty "${req.id}" already exists`);
-    }
+    if (this.#ptys.has(req.id)) return;
 
     const pty = spawnPty(req.shell ?? defaultShell(), [], {
       name: 'xterm-color',

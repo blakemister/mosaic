@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Camera } from '@shared/geometry';
 
@@ -25,7 +25,13 @@ export const toFingerprintAssignments = (
   const out: Record<string, string> = {};
   for (const [displayId, canvasId] of Object.entries(assignments)) {
     const fingerprint = fingerprintOf(displayId);
-    if (fingerprint) out[fingerprint] = canvasId;
+    if (!fingerprint) continue;
+    if (out[fingerprint] !== undefined && out[fingerprint] !== canvasId) {
+      // Two monitors share a fingerprint (e.g. cloned displays, empty labels) —
+      // their assignments can't both be saved. Surface it instead of silently dropping one.
+      console.warn(`Mosaic: display fingerprint collision "${fingerprint}" — assignment ${out[fingerprint]} overwritten by ${canvasId}`);
+    }
+    out[fingerprint] = canvasId;
   }
   return out;
 };
@@ -68,8 +74,11 @@ export const loadLayout = (path: string): PersistedLayout | null => {
   }
 };
 
-/** Write the layout file (creating its directory). */
+/** Write the layout file atomically (temp file + rename) so a crash mid-write
+ *  can't truncate the live file. */
 export const saveLayout = (path: string, layout: Omit<PersistedLayout, 'version'>): void => {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify({ version: VERSION, ...layout }, null, 2), 'utf8');
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ version: VERSION, ...layout }, null, 2), 'utf8');
+  renameSync(tmp, path);
 };

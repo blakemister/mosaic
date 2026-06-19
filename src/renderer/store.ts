@@ -25,10 +25,14 @@ export const dispatchCanvas = (action: CanvasAction): void => {
  * in sync with every push. Returns an unsubscribe for the push listener.
  */
 export const connectCanvasStore = (): Unsubscribe => {
+  // The initial fetch must lose to any push that already arrived: getState is an
+  // async round-trip and could resolve after a newer broadcast, clobbering it.
+  let pushed = false;
   void window.mosaic.canvas.getState().then((scene) => {
-    useCanvasStore.setState({ scene, ready: true });
+    if (!pushed) useCanvasStore.setState({ scene, ready: true });
   });
   return window.mosaic.canvas.onState((scene) => {
+    pushed = true;
     useCanvasStore.setState({ scene, ready: true });
   });
 };

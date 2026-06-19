@@ -13,7 +13,7 @@ export class CanvasStore {
   #canvas: CanvasState;
   #displays: DisplayGeometry[] = [];
   readonly #bezelPx: number;
-  #onChange: (() => void) | null = null;
+  #onChange: ((action: CanvasAction) => void) | null = null;
 
   constructor(initial: CanvasState = createCanvasState(), bezelPx: number = DEFAULT_BEZEL_PX) {
     this.#canvas = initial;
@@ -30,8 +30,9 @@ export class CanvasStore {
     return this.#canvas;
   }
 
-  /** Register a callback fired after any canvas change (used to persist layout). */
-  setOnChange(fn: () => void): void {
+  /** Register a callback fired (with the action) after any canvas change — lets
+   *  main persist selectively (assignments vs cameras vs ephemeral node edits). */
+  setOnChange(fn: (action: CanvasAction) => void): void {
     this.#onChange = fn;
   }
 
@@ -47,14 +48,7 @@ export class CanvasStore {
     if (next === this.#canvas) return;
     this.#canvas = next;
     this.broadcast();
-    this.#onChange?.();
-  }
-
-  /** Replace the whole canvas (e.g. restored from persistence) and broadcast. */
-  hydrate(canvas: CanvasState): void {
-    this.#canvas = canvas;
-    this.broadcast();
-    this.#onChange?.();
+    this.#onChange?.(action);
   }
 
   /** Push the current scene to every live window. */

@@ -20,7 +20,7 @@ const serializeTerminal = (term: Terminal): string => {
  * Keystrokes flow to the PTY; PTY output renders live; the pane stays sized to
  * its container (fit → SIGWINCH); closing it kills the PTY.
  */
-export const TerminalPane = ({ id, owned }: { id: string; owned: boolean }) => {
+export const TerminalPane = ({ id }: { id: string }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
 
@@ -75,19 +75,17 @@ export const TerminalPane = ({ id, owned }: { id: string; owned: boolean }) => {
     // drive it; only the focused xterm fires onData, so input stays single.
     const keystrokes = term.onData((data) => pty.input(data));
 
-    // Only the owner window spawns the PTY; mirror windows just render its
-    // broadcast output (every window of the canvas gets pty:data).
-    if (owned) {
-      void pty.spawn(term.cols, term.rows).catch((err: unknown) => {
-        term.writeln(`\r\n\x1b[31mFailed to start shell: ${String(err)}\x1b[0m`);
-      });
-    }
+    // Spawn is idempotent in main: the first window to mount this node creates
+    // the PTY; every other window attaches to its broadcast output.
+    void pty.spawn(term.cols, term.rows).catch((err: unknown) => {
+      term.writeln(`\r\n\x1b[31mFailed to start shell: ${String(err)}\x1b[0m`);
+    });
 
     // Keep the PTY's size in lockstep with the pane.
     const observer = new ResizeObserver(() => {
       try {
         fit.fit();
-        if (owned) pty.resize(term.cols, term.rows);
+        pty.resize(term.cols, term.rows);
       } catch {
         // pane detached mid-resize
       }
@@ -97,13 +95,14 @@ export const TerminalPane = ({ id, owned }: { id: string; owned: boolean }) => {
     return () => {
       observer.disconnect();
       keystrokes.dispose();
-      // Only the owner kills the PTY; a mirror unmounting must not end it.
-      if (owned) pty.kill();
+      // Don't kill the PTY when a pane unmounts (reassignment, window close, a
+      // node panned out of view): the shell outlives any single view and is
+      // reaped by killAll on quit. This avoids losing a live session on reassign.
       term.dispose();
       termRef.current = null;
       delete window.__terminals?.[id];
     };
-  }, [id, pty, owned]);
+  }, [id, pty]);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }} />;
 };

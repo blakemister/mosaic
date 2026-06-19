@@ -42,11 +42,14 @@ describe('PtyManager (real PTY)', () => {
     expect(manager.size).toBe(0);
   }, 20000);
 
-  it('throws on a duplicate id and stays idempotent on kill', () => {
+  it('is idempotent: a duplicate spawn re-attaches (one PTY), kill of unknown is a no-op', () => {
     const manager = new PtyManager({ onData: () => {}, onExit: () => {} });
     manager.spawn({ id: 'dup', cols: 80, rows: 24 });
+    expect(manager.size).toBe(1);
 
-    expect(() => manager.spawn({ id: 'dup', cols: 80, rows: 24 })).toThrow(/already exists/);
+    expect(() => manager.spawn({ id: 'dup', cols: 80, rows: 24 })).not.toThrow();
+    expect(manager.size).toBe(1); // still exactly one PTY for that id
+
     expect(() => manager.kill('never-spawned')).not.toThrow();
 
     manager.killAll();

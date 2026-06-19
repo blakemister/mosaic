@@ -95,21 +95,16 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           transform: `translate(${t.translateX}px, ${t.translateY}px) scale(${t.scale})`,
         }}
       >
-        {nodes.map((n) => {
-          const owned = n.ownerDisplayId === displayId;
-          return (
-            <div key={n.id} data-node-id={n.id} style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}>
-              <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
-                <span style={headerLabel}>
-                  {owned ? '●' : '○'} {n.id.slice(0, 8)}
-                </span>
-              </div>
-              <div style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, bottom: 0 }}>
-                <TerminalPane id={n.id} owned={owned} />
-              </div>
+        {nodes.map((n) => (
+          <div key={n.id} data-node-id={n.id} style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}>
+            <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
+              <span style={headerLabel}>{n.id.slice(0, 8)}</span>
             </div>
-          );
-        })}
+            <div style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, bottom: 0 }}>
+              <TerminalPane id={n.id} />
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

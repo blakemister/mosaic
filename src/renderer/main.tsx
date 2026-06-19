@@ -6,14 +6,10 @@ import { CanvasPicker } from './hud/CanvasPicker';
 import { connectCanvasStore, useCanvasStore } from './store';
 
 // Each window is pinned to one monitor; the main process passes that monitor's
-// id as a URL param (?displayId=…) instead of a new IPC channel. Read it once at
-// load so this renderer knows which display it belongs to.
+// id as a URL param (?displayId=…) instead of a new IPC channel.
 const displayId = new URLSearchParams(location.search).get('displayId');
 const title = displayId ? `${APP_NAME} · ${displayId}` : APP_NAME;
 
-// Windows are pinned per monitor by the WindowManager, so the title bar is a
-// static label: no drag (it would un-pin the window) and no close button (it
-// would orphan a monitor). Quit via the dev terminal or Alt+F4.
 const App = () => {
   useEffect(() => {
     const unsubscribe = connectCanvasStore();
@@ -25,46 +21,37 @@ const App = () => {
     };
   }, []);
 
+  // Full-bleed canvas (no titlebar chrome) so monitors of one canvas span
+  // continuously across the bezel on every axis. The brand label and the canvas
+  // picker float as overlays.
   return (
     <div style={styles.root}>
-      <header style={styles.titlebar}>
-        <span style={styles.brand}>{title}</span>
-      </header>
-      <main style={styles.body}>
-        <CanvasView displayId={displayId ?? ''} />
-        {displayId && <CanvasPicker displayId={displayId} />}
-      </main>
+      <CanvasView displayId={displayId ?? ''} />
+      <span style={styles.brand}>{title}</span>
+      {displayId && <CanvasPicker displayId={displayId} />}
     </div>
   );
 };
 
 const styles: Record<string, CSSProperties> = {
   root: {
+    position: 'relative',
     height: '100vh',
-    display: 'flex',
-    flexDirection: 'column',
+    overflow: 'hidden',
     background: '#0b0d12',
     color: '#e6e9ef',
     fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
   },
-  titlebar: {
-    height: 28,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    padding: '0 12px',
-    background: '#11141c',
-  },
   brand: {
-    fontSize: 12,
+    position: 'absolute',
+    top: 10,
+    left: 12,
+    zIndex: 10,
+    fontSize: 11,
     fontWeight: 600,
     letterSpacing: '0.04em',
-    opacity: 0.7,
-  },
-  body: {
-    flex: 1,
-    minHeight: 0,
-    position: 'relative',
+    opacity: 0.5,
+    pointerEvents: 'none',
   },
 };
 

@@ -36,8 +36,9 @@ export type CanvasState = {
   nodes: Record<NodeId, CanvasNode>;
 };
 
-/** A fresh camera centred with no pan and unit zoom. */
-export const DEFAULT_CAMERA: Camera = { panX: 0, panY: 0, zoom: 1 };
+/** The shared default camera. Frozen so any accidental in-place mutation fails
+ *  fast instead of silently corrupting every canvas that references it. */
+export const DEFAULT_CAMERA: Camera = Object.freeze({ panX: 0, panY: 0, zoom: 1 }) as Camera;
 
 /** An empty canvas world. */
 export const createCanvasState = (): CanvasState => ({
