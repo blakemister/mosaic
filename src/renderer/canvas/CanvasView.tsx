@@ -2,11 +2,12 @@ import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  useEffect,
   useMemo,
   useRef,
 } from 'react';
-import { DEFAULT_CAMERA, viewForDisplay, type CanvasNode } from '@shared/canvas';
-import { screenToWorldPoint, worldContainerTransform } from '@shared/geometry';
+import { DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
+import { screenToWorldPoint, worldContainerTransform, type Point } from '@shared/geometry';
 import { dispatchCanvas, useCanvasStore } from '../store';
 import { useCamera } from './useCamera';
 import { TerminalPane } from '../terminal/TerminalPane';
@@ -35,10 +36,26 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
 
   useCamera(containerRef, canvasId, camera, physicalOffset);
 
+  // Native (window-level) drag listeners read the live transform + this window's
+  // nodes through a ref, so they never rebind or use a stale offset mid-drag.
+  const stateRef = useRef({ camera, physicalOffset, nodes });
+  useEffect(() => {
+    stateRef.current = { camera, physicalOffset, nodes };
+  });
+
+  // A window-local client point → the world point on THIS monitor's canvas.
+  const clientToWorld = (clientX: number, clientY: number): Point | null => {
+    const el = containerRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const { camera, physicalOffset } = stateRef.current;
+    return screenToWorldPoint({ x: clientX - rect.left, y: clientY - rect.top }, camera, physicalOffset);
+  };
+
   const onDoubleClick = (e: ReactMouseEvent): void => {
-    if (e.target !== e.currentTarget || !canvasId || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const world = screenToWorldPoint({ x: e.clientX - rect.left, y: e.clientY - rect.top }, camera, physicalOffset);
+    if (e.target !== e.currentTarget || !canvasId) return;
+    const world = clientToWorld(e.clientX, e.clientY);
+    if (!world) return;
     const id = crypto.randomUUID();
     dispatchCanvas({
       type: 'addNode',
@@ -46,30 +63,73 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     });
   };
 
+  // Dragging a node is broadcast as scene.drag — a WORLD-space grab offset, hence
+  // monitor-independent — so whichever window the cursor is physically over drives
+  // the node. Pointer events can't cross BrowserWindows, so this hand-off is what
+  // carries a node across the bezel onto the next monitor. Grabbing just sets the
+  // drag (optimistically local, then reconciled by main's echo) so the owning
+  // window starts driving on the next pointer move with no round-trip wait.
   const startDrag = (e: ReactPointerEvent, node: CanvasNode): void => {
     e.stopPropagation();
-    const startPointer = { x: e.clientX, y: e.clientY };
-    const startPos = { x: node.x, y: node.y };
-    const { zoom } = camera;
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-
-    const move = (ev: PointerEvent): void => {
-      dispatchCanvas({
-        type: 'moveNode',
-        id: node.id,
-        x: startPos.x + (ev.clientX - startPointer.x) / zoom,
-        y: startPos.y + (ev.clientY - startPointer.y) / zoom,
-      });
-    };
-    const up = (ev: PointerEvent): void => {
-      el.releasePointerCapture(ev.pointerId);
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
+    const world = clientToWorld(e.clientX, e.clientY);
+    if (!world) return;
+    const next: DragState = { nodeId: node.id, grabDX: world.x - node.x, grabDY: world.y - node.y };
+    useCanvasStore.setState((s) => ({ scene: { ...s.scene, drag: next } }));
+    window.mosaic.canvas.setDrag(next);
   };
+
+  // Latest drag + whether its node is on THIS window's canvas, read by the native
+  // listeners through refs so they never see a stale value mid-drag.
+  const drag = scene.drag;
+  const dragRef = useRef(drag);
+  const drivingRef = useRef(false);
+  const myDragNodeId = drag && nodes.some((n) => n.id === drag.nodeId) ? drag.nodeId : null;
+  useEffect(() => {
+    dragRef.current = drag;
+    drivingRef.current = myDragNodeId !== null;
+  });
+
+  // While a drag whose node lives on this canvas is active, move it whenever the
+  // cursor is over this window. EVERY end path routes through setDrag(null): a
+  // normal release, the primary button coming up off-window (so a release in the
+  // bezel gap can't wedge the node "grabbed"), a cancelled pointer, or lost focus.
+  // The listeners are owned by the effect, so an unmount mid-drag can't leak them.
+  useEffect(() => {
+    if (!myDragNodeId) return;
+    const end = (): void => window.mosaic.canvas.setDrag(null);
+    const onMove = (ev: PointerEvent): void => {
+      if ((ev.buttons & 1) === 0) {
+        end(); // the button was released — possibly off this window (bezel gap)
+        return;
+      }
+      const d = dragRef.current;
+      const el = containerRef.current;
+      if (!d || !el) return;
+      const rect = el.getBoundingClientRect();
+      const { camera, physicalOffset } = stateRef.current;
+      const w = screenToWorldPoint({ x: ev.clientX - rect.left, y: ev.clientY - rect.top }, camera, physicalOffset);
+      dispatchCanvas({ type: 'moveNode', id: d.nodeId, x: w.x - d.grabDX, y: w.y - d.grabDY });
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+    };
+  }, [myDragNodeId]);
+
+  // If this window unmounts (wordmark → setup, reassignment, hotplug) while it's
+  // driving a drag, end the drag so it can't be stranded "grabbed".
+  useEffect(
+    () => () => {
+      if (drivingRef.current) window.mosaic.canvas.setDrag(null);
+    },
+    [],
+  );
 
   const t = worldContainerTransform(camera, physicalOffset);
   const viewport: CSSProperties = {

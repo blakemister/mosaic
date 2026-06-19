@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import { CanvasChannel, PtyChannel } from '@shared/types';
 import type { PtyData, PtyExit, PtyInput, PtyKill, PtyResize, PtySpawnRequest } from '@shared/types';
-import type { CanvasAction } from '@shared/canvas';
+import type { CanvasAction, DragState } from '@shared/canvas';
 import { PtyManager } from './pty-manager';
 import type { CanvasStore } from './canvas-store';
 
@@ -39,4 +39,5 @@ export const registerCanvasIpc = (store: CanvasStore): void => {
   ipcMain.handle(CanvasChannel.GetState, () => store.scene);
   ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => store.dispatch(action));
   ipcMain.on(CanvasChannel.SetEntered, (_event, entered: boolean) => store.setEntered(entered));
+  ipcMain.on(CanvasChannel.SetDrag, (_event, drag: DragState | null) => store.setDrag(drag));
 };

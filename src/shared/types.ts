@@ -5,7 +5,7 @@
  * Canvas / Assignment in M2 / M3).
  */
 
-import type { CanvasAction, Scene } from './canvas';
+import type { CanvasAction, DragState, Scene } from './canvas';
 
 /** Renderer→main request/response channels (ipcRenderer.invoke / ipcMain.handle). */
 export const IpcChannel = {
@@ -101,6 +101,8 @@ export const CanvasChannel = {
   State: 'canvas:state',
   /** renderer → main (send): switch the launch screen ↔ workspace for all windows. */
   SetEntered: 'canvas:set-entered',
+  /** renderer → main (send): set/clear the in-flight cross-window node drag. */
+  SetDrag: 'canvas:set-drag',
 } as const;
 
 export type CanvasChannelName = (typeof CanvasChannel)[keyof typeof CanvasChannel];
@@ -133,5 +135,7 @@ export type MosaicApi = {
     onState: (listener: (scene: Scene) => void) => Unsubscribe;
     /** Switch the launch screen ↔ workspace for all windows. */
     setEntered: (entered: boolean) => void;
+    /** Set/clear the in-flight cross-window node drag (null ends it). */
+    setDrag: (drag: DragState | null) => void;
   };
 };

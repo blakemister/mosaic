@@ -28,5 +28,6 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
     dispatch: (action) => t.send(CanvasChannel.Action, action),
     onState: (listener) => t.on(CanvasChannel.State, (...args) => listener(args[0] as Scene)),
     setEntered: (entered) => t.send(CanvasChannel.SetEntered, entered),
+    setDrag: (drag) => t.send(CanvasChannel.SetDrag, drag),
   },
 });

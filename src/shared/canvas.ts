@@ -54,6 +54,16 @@ export const DEFAULT_BEZEL_PX = 50;
 export type DisplayGeometry = { id: string; bounds: Bounds; scaleFactor: number };
 
 /**
+ * An in-flight node drag, broadcast to every window so the one the cursor is
+ * currently over can drive it. `grabDX/DY` is the WORLD-space offset from the
+ * node's top-left to the cursor at grab time; being monitor-independent, any
+ * window can place the node under the cursor with its own physical offset, which
+ * is what lets a node cross the bezel onto the next monitor and stay put under
+ * the cursor (a single window's pointer capture cannot cross BrowserWindows).
+ */
+export type DragState = { nodeId: NodeId; grabDX: number; grabDY: number };
+
+/**
  * The full picture pushed to renderers: the logical canvas (source of truth) +
  * the physical displays + the bezel. A renderer combines these (via
  * {@link viewForDisplay}) to compute its window's offset and visible nodes.
@@ -64,6 +74,8 @@ export type Scene = {
   bezelPx: number;
   /** False while the launch screen is showing; true once the user enters the workspace. */
   entered: boolean;
+  /** The node currently being dragged across windows, or null. */
+  drag: DragState | null;
 };
 
 /** An empty scene (no displays known yet). */
@@ -72,6 +84,7 @@ export const createScene = (): Scene => ({
   displays: [],
   bezelPx: DEFAULT_BEZEL_PX,
   entered: false,
+  drag: null,
 });
 
 /** Actions the renderer dispatches to mutate the source-of-truth. */

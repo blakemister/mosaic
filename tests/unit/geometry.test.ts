@@ -428,6 +428,24 @@ describe('worldContainerTransform / screenToWorldPoint (render transform)', () =
     const screen = { x: world.x * t.scale + t.translateX, y: world.y * t.scale + t.translateY };
     expect(screenToWorldPoint(screen, camera, offset)).toEqual(world);
   });
+
+  it('cross-monitor drag hand-off: world under the cursor is continuous across a seam (bar the bezel)', () => {
+    // The grab offset is world-space, so as the cursor crosses from monitor A
+    // (offset 0) to B (offset incl. 50px bezel), whichever window owns the cursor
+    // resolves the SAME world point under it — only the hidden bezel strip is
+    // skipped. This is what keeps a dragged node pinned under the cursor across
+    // monitors instead of drifting away.
+    const camera = { panX: 0, panY: 0, zoom: 1 };
+    const offA = { x: 0, y: 0 };
+    const offB = { x: 1970, y: 0 }; // 1920 + 50 bezel
+    // Cursor at the physical seam: A's right edge (screen 1920) == B's left edge (screen 0).
+    const worldFromA = screenToWorldPoint({ x: 1920, y: 300 }, camera, offA);
+    const worldFromB = screenToWorldPoint({ x: 0, y: 300 }, camera, offB);
+    expect(worldFromA).toEqual({ x: 1920, y: 300 });
+    expect(worldFromB).toEqual({ x: 1970, y: 300 });
+    expect(worldFromB.x - worldFromA.x).toBe(50); // exactly the bezel, nothing more
+    expect(worldFromB.y).toBe(worldFromA.y); // no vertical drift across the seam
+  });
 });
 
 describe('layoutMonitors (launch-screen map)', () => {

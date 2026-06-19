@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMosaicApi, type IpcTransport } from '../../src/preload/api';
-import { IpcChannel, PtyChannel } from '../../src/shared/types';
+import { CanvasChannel, IpcChannel, PtyChannel } from '../../src/shared/types';
 
 const mockTransport = () => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -52,5 +52,21 @@ describe('createMosaicApi', () => {
 
     unsub();
     expect(listeners.has(PtyChannel.Data)).toBe(false);
+  });
+
+  it('maps canvas commands (dispatch / setEntered / setDrag) to their channels', () => {
+    const { transport } = mockTransport();
+    const api = createMosaicApi(transport);
+
+    api.canvas.dispatch({ type: 'moveNode', id: 'n', x: 1, y: 2 });
+    api.canvas.setEntered(true);
+    const drag = { nodeId: 'n', grabDX: 12, grabDY: 8 };
+    api.canvas.setDrag(drag);
+    api.canvas.setDrag(null);
+
+    expect(transport.send).toHaveBeenCalledWith(CanvasChannel.Action, { type: 'moveNode', id: 'n', x: 1, y: 2 });
+    expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetEntered, true);
+    expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetDrag, drag);
+    expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetDrag, null);
   });
 });

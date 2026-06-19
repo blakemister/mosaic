@@ -1,7 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { CanvasChannel } from '@shared/types';
 import { applyCanvasAction, createCanvasState, DEFAULT_BEZEL_PX } from '@shared/canvas';
-import type { CanvasAction, CanvasState, DisplayGeometry, Scene } from '@shared/canvas';
+import type { CanvasAction, CanvasState, DisplayGeometry, DragState, Scene } from '@shared/canvas';
 
 /**
  * The single source of truth for the canvas world (assignments, cameras, nodes)
@@ -14,6 +14,7 @@ export class CanvasStore {
   #displays: DisplayGeometry[] = [];
   readonly #bezelPx: number;
   #entered: boolean;
+  #drag: DragState | null = null;
   #onChange: ((action: CanvasAction) => void) | null = null;
 
   constructor(
@@ -28,13 +29,27 @@ export class CanvasStore {
 
   /** The full scene pushed to renderers (logical canvas + physical displays + bezel + phase). */
   get scene(): Scene {
-    return { canvas: this.#canvas, displays: this.#displays, bezelPx: this.#bezelPx, entered: this.#entered };
+    return {
+      canvas: this.#canvas,
+      displays: this.#displays,
+      bezelPx: this.#bezelPx,
+      entered: this.#entered,
+      drag: this.#drag,
+    };
   }
 
   /** Switch the launch screen ↔ workspace for every window. */
   setEntered(entered: boolean): void {
     if (this.#entered === entered) return;
     this.#entered = entered;
+    this.broadcast();
+  }
+
+  /** Begin/continue/end an in-flight cross-window node drag (pass null to end).
+   *  Redundant ends are dropped — several windows can report the same release. */
+  setDrag(drag: DragState | null): void {
+    if (this.#drag === null && drag === null) return;
+    this.#drag = drag;
     this.broadcast();
   }
 
