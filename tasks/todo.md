@@ -16,7 +16,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `package.json`, `electron.vite.config.ts`, `tsconfig.json`, `.eslintrc.cjs`,
     `vitest.config.ts` (scaffold — generated, file-count exempt).
 
-- [ ] **T0.2 — Frameless window + secure IPC smoke**
+- [x] **T0.2 — Frameless window + secure IPC smoke**
   - Acceptance: main creates one frameless `BrowserWindow` (`contextIsolation: true`,
     `nodeIntegration: false`); preload exposes a typed `ping()`; renderer shows a "Mosaic"
     placeholder and completes one IPC round-trip; first real Vitest passes.
