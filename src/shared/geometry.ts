@@ -64,21 +64,30 @@ const bezelGapBefore = (
 /** A monitor as the offset math needs it: its DIP rect plus its DPI scale. */
 export type ScaledBounds = Bounds & { scaleFactor: number };
 
+/** A monitor projected onto one axis: its `[lo, hi)` span + DPI scale, plus its
+ *  range on the OTHER axis (`[plo, phi)`) for tie-breaking overlaps. */
+type AxisSpan = { lo: number; hi: number; sf: number; plo: number; phi: number };
+
 /**
  * PHYSICAL (reference-pixel) distance from `from` to `to` along one axis: each
  * DIP segment counts for `dipWidth × scaleFactor` of the monitor covering it
- * (`1.0` where none does). `spans` are the monitors projected onto that axis as
- * `[lo, hi)` with their scale.
+ * (`1.0` where none does). `spans` are the monitors projected onto that axis.
  *
  * This is the crux of mixed-DPI support: a 125% monitor that is 1536 DIP wide is
  * 1920 PHYSICAL px wide, so it must contribute 1920 — not 1536 — to a monitor's
  * offset, or content past it slides by the accumulated DPI error. With every
  * scale 1.0 this reduces to the plain DIP distance `to − from`.
+ *
+ * When several monitors overlap a segment in projection (a 2D / stacked layout),
+ * `prefer` — the target monitor's range on the perpendicular axis — picks the one
+ * actually in the target's row/column, so a different-DPI monitor stacked above a
+ * row doesn't capture the row's horizontal scale (and vice-versa).
  */
 const physicalSpan = (
   from: number,
   to: number,
-  spans: readonly { lo: number; hi: number; sf: number }[],
+  spans: readonly AxisSpan[],
+  prefer: { lo: number; hi: number },
 ): number => {
   if (to === from) return 0;
   const lo = Math.min(from, to);
@@ -94,7 +103,9 @@ const physicalSpan = (
     const a = sorted[i] as number;
     const b = sorted[i + 1] as number;
     const mid = (a + b) / 2;
-    const cover = spans.find((s) => s.lo <= mid && mid < s.hi);
+    const covers = spans.filter((s) => s.lo <= mid && mid < s.hi);
+    // Prefer a cover lined up with the target on the other axis; else any cover.
+    const cover = covers.find((s) => s.plo < prefer.hi && prefer.lo < s.phi) ?? covers[0];
     phys += (b - a) * (cover ? cover.sf : 1);
   }
   return to > from ? phys : -phys;
@@ -105,7 +116,8 @@ const physicalSpan = (
  * distance from the anchor to this monitor along each axis (so mixed-DPI monitors
  * contribute their true physical size — see {@link physicalSpan}), plus a
  * mosaic-bezel inset for each vertical seam crossed to its left (NVIDIA-Surround
- * style). With a single monitor (it IS the anchor) the offset is `{ x: 0, y: 0 }`.
+ * style). Handles 2D / stacked layouts, not just a single row. With a single
+ * monitor (it IS the anchor) the offset is `{ x: 0, y: 0 }`.
  *
  * @param group  every monitor sharing the canvas — needed to integrate scale and
  *               count left seams. Defaults to `[monitor]`.
@@ -116,11 +128,13 @@ export const monitorWorldOffset = (
   bezelPx: number,
   group: readonly ScaledBounds[] = [monitor],
 ): Point => {
-  const xSpans = group.map((m) => ({ lo: m.x, hi: m.x + m.width, sf: m.scaleFactor }));
-  const ySpans = group.map((m) => ({ lo: m.y, hi: m.y + m.height, sf: m.scaleFactor }));
+  const xSpans: AxisSpan[] = group.map((m) => ({ lo: m.x, hi: m.x + m.width, sf: m.scaleFactor, plo: m.y, phi: m.y + m.height }));
+  const ySpans: AxisSpan[] = group.map((m) => ({ lo: m.y, hi: m.y + m.height, sf: m.scaleFactor, plo: m.x, phi: m.x + m.width }));
   return {
-    x: physicalSpan(anchor.x, monitor.x, xSpans) + bezelGapBefore(monitor, anchor, group, bezelPx),
-    y: physicalSpan(anchor.y, monitor.y, ySpans),
+    x:
+      physicalSpan(anchor.x, monitor.x, xSpans, { lo: monitor.y, hi: monitor.y + monitor.height }) +
+      bezelGapBefore(monitor, anchor, group, bezelPx),
+    y: physicalSpan(anchor.y, monitor.y, ySpans, { lo: monitor.x, hi: monitor.x + monitor.width }),
   };
 };
 

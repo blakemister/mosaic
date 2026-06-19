@@ -300,6 +300,23 @@ describe('groupByCanvas', () => {
     expect(off.R).toEqual({ x: 3840, y: 0 }); // L(1920) + M physical(1536 × 1.25 = 1920)
   });
 
+  it('2D stacked mixed-DPI: a 125% monitor above a 100% row keeps the row consistent', () => {
+    // Blake's "what if I stack one on top" layout: the 125% monitor sits ABOVE a
+    // bottom row of two 100% monitors. The bottom two must land on the same line
+    // (same y offset) and the top one must not capture the row's horizontal scale.
+    const displays: DisplayInput[] = [
+      display('TOP', 'c1', { x: 0, y: -960, width: 1536, height: 960 }, 1.25), // 1920×1200 physical
+      display('BL', 'c1', { x: 0, y: 0, width: 1920, height: 1080 }, 1),
+      display('BR', 'c1', { x: 1920, y: 0, width: 1920, height: 1080 }, 1),
+    ];
+    const off = Object.fromEntries(
+      (groupByCanvas(displays, 0)[0]?.monitors ?? []).map((m) => [m.id, m.worldOffset]),
+    );
+    expect(off.TOP).toEqual({ x: 0, y: 0 }); // anchor (leftmost, topmost)
+    expect(off.BL).toEqual({ x: 0, y: 1200 }); // directly below TOP (its 1200px physical height)
+    expect(off.BR).toEqual({ x: 1920, y: 1200 }); // right of BL, SAME row line as BL (not 960)
+  });
+
   it('pulling the LEFTMOST monitor off a canvas does not shift the rest', () => {
     // The hardest case for the old group-anchor model: removing the anchor used
     // to flip every remaining offset. In the global frame, B and C are pinned.
