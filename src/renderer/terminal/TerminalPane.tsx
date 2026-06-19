@@ -59,6 +59,17 @@ export const TerminalPane = () => {
     fit.fit();
     term.focus();
 
+    // Copy the selection on Ctrl+Shift+C (Ctrl+C must stay SIGINT). Paste is
+    // xterm's default Ctrl+V handling, so it needs no binding here.
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && e.code === 'KeyC') {
+        const selection = term.getSelection();
+        if (selection) void navigator.clipboard.writeText(selection);
+        return false;
+      }
+      return true;
+    });
+
     window.__readTerminal = () => serializeTerminal(term);
 
     const keystrokes = term.onData((data) => pty.input(data));
