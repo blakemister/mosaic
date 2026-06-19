@@ -3,18 +3,19 @@ import { createRoot } from 'react-dom/client';
 import { APP_NAME } from '@shared/constants';
 import { TerminalPane } from './terminal/TerminalPane';
 
+// Each window is pinned to one monitor; the main process passes that monitor's
+// id as a URL param (?displayId=…) instead of a new IPC channel. Read it once at
+// load so this renderer knows which display it belongs to.
+const displayId = new URLSearchParams(location.search).get('displayId');
+const title = displayId ? `${APP_NAME} · ${displayId}` : APP_NAME;
+
+// Windows are pinned per monitor by the WindowManager, so the title bar is a
+// static label: no drag (it would un-pin the window) and no close button (it
+// would orphan a monitor). Quit via the dev terminal or Alt+F4.
 const App = () => (
   <div style={styles.root}>
     <header style={styles.titlebar}>
-      <span style={styles.brand}>{APP_NAME}</span>
-      <button
-        type="button"
-        style={styles.close}
-        onClick={() => window.close()}
-        title="Close window"
-      >
-        ✕
-      </button>
+      <span style={styles.brand}>{title}</span>
     </header>
     <main style={styles.body}>
       <TerminalPane />
@@ -32,33 +33,19 @@ const styles: Record<string, CSSProperties> = {
     fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
   },
   titlebar: {
-    height: 34,
+    height: 28,
     flexShrink: 0,
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '0 6px 0 12px',
+    padding: '0 12px',
     background: '#11141c',
-    // Frameless: drag the window by this bar; the close button opts out below.
-    WebkitAppRegion: 'drag',
-  } as CSSProperties,
+  },
   brand: {
     fontSize: 12,
     fontWeight: 600,
     letterSpacing: '0.04em',
     opacity: 0.7,
   },
-  close: {
-    WebkitAppRegion: 'no-drag',
-    width: 28,
-    height: 24,
-    border: 'none',
-    borderRadius: 6,
-    background: 'transparent',
-    color: '#e6e9ef',
-    fontSize: 12,
-    cursor: 'pointer',
-  } as CSSProperties,
   body: {
     flex: 1,
     minHeight: 0,

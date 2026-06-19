@@ -73,7 +73,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
     events on the 3-monitor rig.
   - Files: `src/main/display-manager.ts`, `src/shared/types.ts`, `tests/unit/fingerprint.test.ts`.
 
-- [ ] **T2.2 — WindowManager: one window per monitor (main) ★ Checkpoint B**
+- [x] **T2.2 — WindowManager: one window per monitor (main) ★ Checkpoint B**
   - Acceptance: a frameless `BrowserWindow` is created per display, pinned to exactly fill its
     bounds; each renderer receives its `displayId`; hotplug creates/destroys the matching window
     without an app restart; each window can still spawn an interactive terminal (M1 reused).
