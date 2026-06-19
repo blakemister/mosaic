@@ -78,8 +78,9 @@ void app.whenReady().then(() => {
   // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');
   const saved = loadLayout(layoutPath);
-  // Returning users (a saved layout exists) skip the launch screen; first run shows it.
-  const canvasStore = new CanvasStore(createCanvasState(), DEFAULT_BEZEL_PX, saved !== null);
+  // The launch screen (the control plane) opens on every launch; the user enters
+  // the workspace from there, and the wordmark reopens it.
+  const canvasStore = new CanvasStore(createCanvasState(), DEFAULT_BEZEL_PX);
   const displayManager = new DisplayManager();
 
   // Fingerprint→canvas map carried across sessions. Merged (not replaced) on save
