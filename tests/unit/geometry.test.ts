@@ -4,6 +4,8 @@ import {
   monitorWorldOffset,
   worldToScreen,
   screenToWorld,
+  worldContainerTransform,
+  screenToWorldPoint,
   groupByCanvas,
 } from '../../src/shared/geometry';
 import type { Bounds, Camera, DisplayInput, Point, ScreenTransform } from '../../src/shared/geometry';
@@ -461,5 +463,33 @@ describe('screenToWorld: direct (hand-computed inverse)', () => {
       physicalOffset: { x: 0, y: 0 },
     };
     expect(Number.isFinite(screenToWorld({ x: 5, y: 5 }, t).x)).toBe(false);
+  });
+});
+
+describe('worldContainerTransform / screenToWorldPoint (render transform)', () => {
+  it('maps world → screen and back for a lone monitor (no offset)', () => {
+    const camera = { panX: 100, panY: 50, zoom: 2 };
+    const t = worldContainerTransform(camera);
+    const world = { x: 300, y: 200 };
+    const screen = { x: world.x * t.scale + t.translateX, y: world.y * t.scale + t.translateY };
+    // (300-100)*2 = 400 ; (200-50)*2 = 300
+    expect(screen).toEqual({ x: 400, y: 300 });
+    expect(screenToWorldPoint(screen, camera)).toEqual(world);
+  });
+
+  it('offsets monitors so a seam node is the right edge of one window and the left edge of the next', () => {
+    const camera = { panX: 0, panY: 0, zoom: 1 };
+    const a = worldContainerTransform(camera, { x: 0, y: 0 });
+    const b = worldContainerTransform(camera, { x: 1920, y: 0 });
+    const seam = 1920; // a node whose left edge sits at the A|B boundary
+    expect(seam * a.scale + a.translateX).toBe(1920); // right edge of A's 1920-wide viewport
+    expect(seam * b.scale + b.translateX).toBe(0); // left edge of B
+  });
+
+  it('hides the seam strip behind a 50px mosaic bezel in both windows', () => {
+    const camera = { panX: 0, panY: 0, zoom: 1 };
+    const b = worldContainerTransform(camera, { x: 1970, y: 0 }); // offset incl. 50px bezel
+    expect(1920 * b.scale + b.translateX).toBe(-50); // A's right-edge world is 50px off-screen in B
+    expect(1970 * b.scale + b.translateX).toBe(0); // B starts past the bezel gap
   });
 });

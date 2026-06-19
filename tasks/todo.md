@@ -107,7 +107,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/main/canvas-store.ts`, `src/renderer/store.ts`, `src/main/ipc.ts`,
     `tests/unit/canvas-store.test.ts`.
 
-- [ ] **T3.3 — Infinite canvas + pan/zoom (renderer)**
+- [x] **T3.3 — Infinite canvas + pan/zoom (renderer)**
   - Acceptance: a world container is transformed by `camera × (1/scaleFactor) + physicalOffset`
     (from `geometry.ts`); terminal panes sit at world coords; pan (drag/space) and zoom (wheel)
     update the canvas camera via main and stay in sync across all that canvas's windows.

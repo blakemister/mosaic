@@ -126,6 +126,43 @@ export const screenToWorld = (screen: Point, t: ScreenTransform): Point => {
   };
 };
 
+// ───────────────────────────── render transform ────────────────────────────
+
+/** A window's world-container CSS transform: translate (px) then uniform scale. */
+export type ContainerTransform = { translateX: number; translateY: number; scale: number };
+
+/**
+ * CSS transform for a window's world container, whose children are positioned at
+ * world coordinates (left/top = world x/y). A child at world point W lands at
+ * screen (CSS px) `W * scale + translate`. The window's `physicalOffset` (its
+ * monitor's {@link monitorWorldOffset} within the canvas group, bezel included)
+ * shifts the view so monitors of one canvas show contiguous regions; pass
+ * `{ x: 0, y: 0 }` for a lone-monitor view.
+ *
+ * No DPI division: CSS pixels are device-independent (DIP) — the same space as
+ * Electron's display bounds — and the OS maps DIP→physical px per monitor. This
+ * is the transform the renderer actually uses (cf. {@link worldToScreen}, the
+ * DPI-explicit form from the SPEC).
+ */
+export const worldContainerTransform = (
+  camera: Camera,
+  physicalOffset: Point = { x: 0, y: 0 },
+): ContainerTransform => ({
+  scale: camera.zoom,
+  translateX: -(camera.panX + physicalOffset.x) * camera.zoom,
+  translateY: -(camera.panY + physicalOffset.y) * camera.zoom,
+});
+
+/** Inverse of {@link worldContainerTransform}: a window screen point (CSS px) → world. */
+export const screenToWorldPoint = (
+  screen: Point,
+  camera: Camera,
+  physicalOffset: Point = { x: 0, y: 0 },
+): Point => ({
+  x: screen.x / camera.zoom + camera.panX + physicalOffset.x,
+  y: screen.y / camera.zoom + camera.panY + physicalOffset.y,
+});
+
 // ───────────────────────────── canvas grouping ─────────────────────────────
 
 /** A display tagged with the canvas it's assigned to, plus its OS geometry. */

@@ -23,6 +23,31 @@ const ensureAssigned = (store: CanvasStore, set: DisplaySet): void => {
   }
 };
 
+const NODE_W = 800;
+const NODE_H = 480;
+
+/** Give each monitor a starter terminal it owns, laid out left-to-right in world space. */
+const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
+  set.displays.forEach((display, index) => {
+    const id = `term-${display.id}`;
+    if (store.state.nodes[id]) return;
+    const canvasId = store.state.assignments[display.id] ?? DEFAULT_CANVAS;
+    store.dispatch({
+      type: 'addNode',
+      node: {
+        id,
+        canvasId,
+        ownerDisplayId: display.id,
+        x: 40 + index * (NODE_W + 80),
+        y: 40,
+        width: NODE_W,
+        height: NODE_H,
+        ptyId: id,
+      },
+    });
+  });
+};
+
 void app.whenReady().then(() => {
   registerIpc();
   const ptyManager = registerPtyIpc();
@@ -32,6 +57,7 @@ void app.whenReady().then(() => {
   const canvasStore = new CanvasStore();
   const displayManager = new DisplayManager();
   ensureAssigned(canvasStore, displayManager.displaySet);
+  seedNodes(canvasStore, displayManager.displaySet);
   registerCanvasIpc(canvasStore);
 
   // One frameless window per physical monitor, pinned to its bounds; reconciled
@@ -40,7 +66,10 @@ void app.whenReady().then(() => {
   windowManager.start(displayManager);
 
   // Keep assignments complete as monitors come and go.
-  displayManager.onChange((set) => ensureAssigned(canvasStore, set));
+  displayManager.onChange((set) => {
+    ensureAssigned(canvasStore, set);
+    seedNodes(canvasStore, set);
+  });
 
   app.on('activate', () => {
     // On macOS, re-sync windows to the current displays if they were all closed.

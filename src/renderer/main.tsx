@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { APP_NAME } from '@shared/constants';
-import { TerminalPane } from './terminal/TerminalPane';
+import { CanvasView } from './canvas/CanvasView';
 import { connectCanvasStore, useCanvasStore } from './store';
 
 // Each window is pinned to one monitor; the main process passes that monitor's
@@ -30,7 +30,7 @@ const App = () => {
         <span style={styles.brand}>{title}</span>
       </header>
       <main style={styles.body}>
-        <TerminalPane />
+        <CanvasView displayId={displayId ?? ''} />
       </main>
     </div>
   );
@@ -62,7 +62,6 @@ const styles: Record<string, CSSProperties> = {
   body: {
     flex: 1,
     minHeight: 0,
-    padding: 8,
   },
 };
 

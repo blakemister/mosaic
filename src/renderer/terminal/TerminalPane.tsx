@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -20,8 +20,7 @@ const serializeTerminal = (term: Terminal): string => {
  * Keystrokes flow to the PTY; PTY output renders live; the pane stays sized to
  * its container (fit → SIGWINCH); closing it kills the PTY.
  */
-export const TerminalPane = () => {
-  const [id] = useState(() => crypto.randomUUID());
+export const TerminalPane = ({ id }: { id: string }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
 

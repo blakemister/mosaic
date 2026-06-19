@@ -49,3 +49,26 @@ test('canvas state mirrors main, and a dispatched action round-trips back', asyn
   const after = await page.evaluate((id) => (window as unknown as CanvasWindow).__canvasState!().cameras[id], canvasId!);
   expect(after).toEqual({ panX: 123, panY: 45, zoom: 2 });
 });
+
+test('wheel zooms and a middle-button drag pans the shared camera', async () => {
+  const before = await readCanvas();
+  const canvasId = Object.values(before.assignments)[0]!;
+  const startZoom = before.cameras[canvasId]!.zoom;
+  const startPan = before.cameras[canvasId]!.panX;
+  const zoomOf = (id: string) =>
+    page.evaluate((c) => (window as unknown as CanvasWindow).__canvasState!().cameras[c]?.zoom, id);
+  const panOf = (id: string) =>
+    page.evaluate((c) => (window as unknown as CanvasWindow).__canvasState!().cameras[c]?.panX, id);
+
+  // Wheel up → zoom in (the viewport listener catches the wheel wherever it is).
+  await page.mouse.move(300, 300);
+  await page.mouse.wheel(0, -240);
+  await expect.poll(() => zoomOf(canvasId)).toBeGreaterThan(startZoom);
+
+  // Middle-button drag pans anywhere (not just empty background).
+  await page.mouse.move(300, 300);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(180, 300, { steps: 5 });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(() => panOf(canvasId)).not.toBe(startPan);
+});

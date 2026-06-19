@@ -21,6 +21,8 @@ export type CanvasNode = {
   height: number;
   /** The PTY backing this terminal (the pane's id). */
   ptyId: string;
+  /** The display whose window spawns/owns this node's PTY (others mirror it). */
+  ownerDisplayId: string;
 };
 
 /** The whole canvas world: monitor→canvas assignments, per-canvas cameras, nodes. */
