@@ -2,14 +2,15 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, expect, _electron, type ElectronApplication, type Page } from '@playwright/test';
-import type { CanvasState, DisplayView } from '../../src/shared/canvas';
+import type { CanvasState } from '../../src/shared/canvas';
+import type { Camera, Point } from '../../src/shared/geometry';
 import type { MosaicApi } from '../../src/shared/types';
 
 /**
- * Reproduces Blake's real 3-monitor rig on a single-display CI box via the
+ * Reproduces Blake's real 3-monitor rig on a single-display box via the
  * MOSAIC_FAKE_DISPLAYS injection hook, then proves the mixed-DPI plane is
- * continuous and uniform-physical-size by measuring where each world tick
- * ACTUALLY renders in every window.
+ * continuous and uniform-physical-size by measuring where the seeded terminal on
+ * each window ACTUALLY renders.
  *
  * Left 1920@100% (mounted 283px higher), Middle 1536 DIP @125% (=1920 physical,
  * primary), Right 1920@100%. The middle monitor's 125% scale is the case that
@@ -21,16 +22,17 @@ const DISPLAYS = [
   { id: 'R', bounds: { x: 1536, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
 ];
 
+type Diag = { scaleFactor: number; physicalOffset: Point; camera: Camera; innerWidth: number; innerHeight: number };
 type DiagWindow = Window & {
   mosaic: MosaicApi;
   __canvasState?: () => CanvasState;
-  __diag?: () => DisplayView & { bezelPx: number; innerWidth: number; innerHeight: number };
+  __diag?: () => Diag;
 };
 
 let app: ElectronApplication;
 const pages = new Map<string, Page>();
 
-const diagOf = (page: Page) => page.evaluate(() => (window as unknown as DiagWindow).__diag!());
+const diagOf = (page: Page): Promise<Diag> => page.evaluate(() => (window as unknown as DiagWindow).__diag!());
 
 test.beforeAll(async () => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'mosaic-dpi-e2e-'));
@@ -81,49 +83,54 @@ test('each window reports its injected scaleFactor and the expected physical off
   expect(M.scaleFactor).toBe(1.25);
   expect(R.scaleFactor).toBe(1);
 
-  // X offsets count PHYSICAL widths: L=0, M=1920+50 bezel, R=1920+1920+100 bezel.
+  // X offsets count PHYSICAL widths (bezel 0): L=0, M=1920, R=1920+1920.
   expect(L.physicalOffset.x).toBeCloseTo(0, 3);
-  expect(M.physicalOffset.x).toBeCloseTo(1970, 3);
-  expect(R.physicalOffset.x).toBeCloseTo(3940, 3);
+  expect(M.physicalOffset.x).toBeCloseTo(1920, 3);
+  expect(R.physicalOffset.x).toBeCloseTo(3840, 3);
 
   // Y offsets are the Windows vertical arrangement: the left monitor sits 283px
-  // higher, so the other two carry +283. This is faithful to the OS layout — it
-  // is NOT a bug; align the monitor in Windows (or level the tops) to remove it.
+  // higher, so the other two carry +283 (faithful to the OS layout, not a bug).
   expect(L.physicalOffset.y).toBeCloseTo(0, 3);
   expect(M.physicalOffset.y).toBeCloseTo(283, 3);
   expect(R.physicalOffset.y).toBeCloseTo(283, 3);
 });
 
-test('every world tick across all three windows collapses onto one continuous, uniform line', async () => {
-  // For a tick at world X rendered at CSS x on monitor M, its position in the
-  // shared physical "desk" frame is  cssX · scaleFactor + physicalOffset.x.
-  // The transform guarantees that equals (X − panX) · zoom for EVERY monitor — so
-  // if the plane is continuous and the same physical size everywhere, every
-  // measured tick on every window lands on the single line deskX = X (pan 0, zoom 1).
-  const samples: { id: string; worldX: number; deskX: number }[] = [];
+test('every monitor renders the canvas continuous and at uniform physical size', async () => {
+  // Each window's seeded terminal sits at a known world point. Convert its
+  // rendered CSS rect into the shared physical "desk" frame:
+  //   deskX = cssX · scaleFactor + physicalOffset.x
+  // The transform guarantees that equals the node's world x on EVERY monitor — so
+  // if the plane is continuous (and the same physical size), the node on each of
+  // the three windows lands exactly at its world x, across the 125% seam too.
+  const samples: { id: string; deskX: number; worldX: number; physWidth: number; worldWidth: number; zoom: number }[] = [];
 
   for (const [id, page] of pages) {
     const d = await diagOf(page);
-    const ticks = page.locator('[data-world-x]');
-    const n = await ticks.count();
-    for (let i = 0; i < n; i += 1) {
-      const tick = ticks.nth(i);
-      const worldX = Number(await tick.getAttribute('data-world-x'));
-      const box = await tick.boundingBox();
-      if (!box || box.x < 0 || box.x > d.innerWidth) continue; // only ticks visible in this window
-      const deskX = box.x * d.scaleFactor + d.physicalOffset.x;
-      samples.push({ id, worldX, deskX });
-    }
+    const nodeId = `term-${id}`;
+    const node = await page.evaluate(
+      (nid) => (window as unknown as DiagWindow).__canvasState!().nodes[nid],
+      nodeId,
+    );
+    const box = await page.locator(`[data-node-id="${nodeId}"]`).boundingBox();
+    if (!box || !node) throw new Error(`${nodeId} did not render on its window`);
+    samples.push({
+      id,
+      deskX: box.x * d.scaleFactor + d.physicalOffset.x,
+      worldX: node.x,
+      physWidth: box.width * d.scaleFactor,
+      worldWidth: node.width,
+      zoom: d.camera.zoom,
+    });
   }
 
-  // Need ticks measured on all three windows, or the test proves nothing.
-  expect(new Set(samples.map((s) => s.id))).toEqual(new Set(['L', 'M', 'R']));
-  expect(samples.length).toBeGreaterThanOrEqual(5);
-
-  // Continuity + uniform scale: deskX must equal worldX (pan 0, zoom 1) within a
-  // couple px of measurement noise — across the DPI seam, on the 125% monitor too.
+  expect(samples.map((s) => s.id).sort()).toEqual(['L', 'M', 'R']);
   for (const s of samples) {
-    expect(Math.abs(s.deskX - s.worldX), `${s.id} tick ${s.worldX}: desk ${s.deskX.toFixed(1)}`).toBeLessThan(2);
+    // Continuity: world x → the same desk position on every monitor.
+    expect(Math.abs(s.deskX - s.worldX), `${s.id}: desk ${s.deskX.toFixed(1)} vs world ${s.worldX}`).toBeLessThan(2);
+    // Uniform physical size: identical physical width on every monitor (the few-px
+    // slack absorbs the node's 1px border, which the bounding box includes — a real
+    // DPI scaling error would be hundreds of px, not single digits).
+    expect(Math.abs(s.physWidth - s.worldWidth * s.zoom), `${s.id}: width ${s.physWidth.toFixed(1)}`).toBeLessThan(4);
   }
 });
 

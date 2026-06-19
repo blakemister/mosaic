@@ -149,21 +149,14 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     cursor: 'grab',
   };
 
-  // TEMP DIAGNOSTIC (remove): per-window readout + a world-space alignment probe.
-  // The red ruler line sits at world y=0 across the whole plane; if the monitors
-  // form one continuous surface it lands at the same screen height and is
-  // unbroken across the seam. The vertical ticks mark world x = 0,1000,2000,…
-  const dbg = scene.displays.find((d) => d.id === displayId);
-  const ticks = Array.from({ length: 12 }, (_, i) => (i - 2) * 1000);
-
-  // Measurement hook for the DPI-alignment e2e test (remove with the overlay).
+  // Read-only seam for the DPI-alignment e2e: this window's resolved view + size,
+  // so the test can convert any rendered element's CSS rect into the shared
+  // physical "desk" frame and assert cross-monitor continuity.
   useEffect(() => {
     (window as unknown as { __diag?: () => unknown }).__diag = () => ({
-      displayId,
       scaleFactor,
       physicalOffset,
       camera,
-      bezelPx: scene.bezelPx,
       innerWidth: window.innerWidth,
       innerHeight: window.innerHeight,
     });
@@ -180,12 +173,6 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           transform: `translate(${t.translateX}px, ${t.translateY}px) scale(${t.scale})`,
         }}
       >
-        <div style={{ position: 'absolute', left: -5000, top: 0, width: 12000, height: 2, background: 'red' }} />
-        {ticks.map((x) => (
-          <div key={x} data-world-x={x} style={{ position: 'absolute', left: x, top: -40, width: 2, height: 80, background: x === 0 ? 'cyan' : 'rgba(255,80,80,0.7)' }}>
-            <span style={{ position: 'absolute', top: 82, left: 4, color: '#f88', fontSize: 12, fontFamily: 'monospace' }}>{x}</span>
-          </div>
-        ))}
         {nodes.map((n) => (
           <div key={n.id} data-node-id={n.id} style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}>
             <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
@@ -197,33 +184,6 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           </div>
         ))}
       </div>
-      <pre
-        style={{
-          position: 'absolute',
-          left: 8,
-          bottom: 8,
-          margin: 0,
-          padding: '8px 10px',
-          background: 'rgba(0,0,0,0.8)',
-          color: '#7CFFB2',
-          font: '12px/1.5 monospace',
-          border: '1px solid #2a2f3a',
-          borderRadius: 6,
-          zIndex: 50,
-          pointerEvents: 'none',
-        }}
-      >
-        {[
-          `displayId   ${displayId}`,
-          `bounds      ${dbg ? `x${dbg.bounds.x} y${dbg.bounds.y} ${dbg.bounds.width}×${dbg.bounds.height}` : '—'}`,
-          `scaleFactor ${dbg?.scaleFactor ?? '—'}`,
-          `offset      x${Math.round(physicalOffset.x)} y${Math.round(physicalOffset.y)}`,
-          `camera      pan ${Math.round(camera.panX)},${Math.round(camera.panY)}  zoom ${camera.zoom.toFixed(3)}`,
-          `window      ${window.innerWidth}×${window.innerHeight} css px`,
-          `devicePixelRatio ${window.devicePixelRatio}`,
-          `bezelPx     ${scene.bezelPx}`,
-        ].join('\n')}
-      </pre>
     </div>
   );
 };

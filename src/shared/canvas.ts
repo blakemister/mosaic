@@ -47,8 +47,12 @@ export const createCanvasState = (): CanvasState => ({
   nodes: {},
 });
 
-/** Default mosaic bezel inset between adjacent monitors (NVIDIA-Surround style). */
-export const DEFAULT_BEZEL_PX = 50;
+/**
+ * Default mosaic bezel inset between adjacent monitors (NVIDIA-Surround style),
+ * in physical px. 0 ⇒ a perfectly gapless plane (no hidden strip, no hop when a
+ * node crosses a seam). Raise it to model the physical frame gap between screens.
+ */
+export const DEFAULT_BEZEL_PX = 0;
 
 /** A display's geometry the renderer needs to place its world container. */
 export type DisplayGeometry = { id: string; bounds: Bounds; scaleFactor: number };
