@@ -18,10 +18,11 @@ export const useCamera = (
   canvasId: CanvasId | undefined,
   camera: Camera,
   physicalOffset: Point,
+  scaleFactor: number,
 ): void => {
-  const stateRef = useRef({ canvasId, camera, physicalOffset });
+  const stateRef = useRef({ canvasId, camera, physicalOffset, scaleFactor });
   useEffect(() => {
-    stateRef.current = { canvasId, camera, physicalOffset };
+    stateRef.current = { canvasId, camera, physicalOffset, scaleFactor };
   });
 
   useEffect(() => {
@@ -29,7 +30,7 @@ export const useCamera = (
     if (!el) return;
 
     const onPointerDown = (e: PointerEvent): void => {
-      const { canvasId, camera } = stateRef.current;
+      const { canvasId, camera, scaleFactor } = stateRef.current;
       if (!canvasId) return;
       // Pan only when grabbing empty canvas or using the middle button — never
       // when interacting with a terminal node.
@@ -41,8 +42,9 @@ export const useCamera = (
       el.setPointerCapture(e.pointerId);
 
       const move = (ev: PointerEvent): void => {
-        const dx = ev.clientX - start.x;
-        const dy = ev.clientY - start.y;
+        // World is physical px; a CSS-px drag of dx covers dx·scaleFactor/zoom of world.
+        const dx = (ev.clientX - start.x) * scaleFactor;
+        const dy = (ev.clientY - start.y) * scaleFactor;
         dispatchCanvas({
           type: 'setCamera',
           canvasId,
@@ -59,7 +61,7 @@ export const useCamera = (
     };
 
     const onWheel = (e: WheelEvent): void => {
-      const { canvasId, camera, physicalOffset } = stateRef.current;
+      const { canvasId, camera, physicalOffset, scaleFactor } = stateRef.current;
       if (!canvasId) return;
       e.preventDefault();
       const rect = el.getBoundingClientRect();
@@ -67,10 +69,11 @@ export const useCamera = (
       const cy = e.clientY - rect.top;
       const zoom = clamp(camera.zoom * Math.exp(-e.deltaY * 0.0015), MIN_ZOOM, MAX_ZOOM);
       // Keep the world point under the cursor fixed while zooming. The cursor's
-      // world position factors in this monitor's fixed screen offset.
+      // world position factors in this monitor's fixed offset and DPI scale (world
+      // is physical px, so a CSS-px cursor coord is scaled by scaleFactor).
       const factor = 1 / camera.zoom - 1 / zoom;
-      const panX = camera.panX + (cx + physicalOffset.x) * factor;
-      const panY = camera.panY + (cy + physicalOffset.y) * factor;
+      const panX = camera.panX + (cx * scaleFactor + physicalOffset.x) * factor;
+      const panY = camera.panY + (cy * scaleFactor + physicalOffset.y) * factor;
       dispatchCanvas({ type: 'setCamera', canvasId, camera: { panX, panY, zoom } });
     };
 

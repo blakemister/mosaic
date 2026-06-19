@@ -132,8 +132,10 @@ export const applyCanvasAction = (state: CanvasState, action: CanvasAction): Can
 export type DisplayView = {
   canvasId: CanvasId;
   camera: Camera;
-  /** This monitor's world offset within its canvas group (bezel included). */
+  /** This monitor's world offset within its canvas group (bezel included), in physical px. */
   physicalOffset: Point;
+  /** This monitor's DPI scale — the renderer divides the world transform by it. */
+  scaleFactor: number;
   /** Every node on this window's canvas (rendered in all the canvas's windows). */
   nodes: CanvasNode[];
 };
@@ -159,12 +161,13 @@ export const viewForDisplay = (scene: Scene, displayId: string): DisplayView | n
     }));
 
   const group = groupByCanvas(inputs, scene.bezelPx).find((g) => g.canvasId === canvasId);
-  const physicalOffset = group?.monitors.find((m) => m.id === displayId)?.worldOffset ?? { x: 0, y: 0 };
+  const monitor = group?.monitors.find((m) => m.id === displayId);
 
   return {
     canvasId,
     camera: scene.canvas.cameras[canvasId] ?? DEFAULT_CAMERA,
-    physicalOffset,
+    physicalOffset: monitor?.worldOffset ?? { x: 0, y: 0 },
+    scaleFactor: monitor?.scaleFactor ?? 1,
     nodes: Object.values(scene.canvas.nodes).filter((n) => n.canvasId === canvasId),
   };
 };

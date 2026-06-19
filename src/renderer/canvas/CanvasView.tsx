@@ -32,15 +32,16 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   const canvasId = view?.canvasId;
   const camera = view?.camera ?? DEFAULT_CAMERA;
   const physicalOffset = view?.physicalOffset ?? { x: 0, y: 0 };
+  const scaleFactor = view?.scaleFactor ?? 1;
   const nodes = view?.nodes ?? [];
 
-  useCamera(containerRef, canvasId, camera, physicalOffset);
+  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor);
 
   // Native (window-level) drag listeners read the live transform + this window's
   // nodes through a ref, so they never rebind or use a stale offset mid-drag.
-  const stateRef = useRef({ camera, physicalOffset, nodes });
+  const stateRef = useRef({ camera, physicalOffset, scaleFactor, nodes });
   useEffect(() => {
-    stateRef.current = { camera, physicalOffset, nodes };
+    stateRef.current = { camera, physicalOffset, scaleFactor, nodes };
   });
 
   // A window-local client point → the world point on THIS monitor's canvas.
@@ -48,8 +49,8 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     const el = containerRef.current;
     if (!el) return null;
     const rect = el.getBoundingClientRect();
-    const { camera, physicalOffset } = stateRef.current;
-    return screenToWorldPoint({ x: clientX - rect.left, y: clientY - rect.top }, camera, physicalOffset);
+    const { camera, physicalOffset, scaleFactor } = stateRef.current;
+    return screenToWorldPoint({ x: clientX - rect.left, y: clientY - rect.top }, camera, physicalOffset, scaleFactor);
   };
 
   const onDoubleClick = (e: ReactMouseEvent): void => {
@@ -106,8 +107,8 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
       const el = containerRef.current;
       if (!d || !el) return;
       const rect = el.getBoundingClientRect();
-      const { camera, physicalOffset } = stateRef.current;
-      const w = screenToWorldPoint({ x: ev.clientX - rect.left, y: ev.clientY - rect.top }, camera, physicalOffset);
+      const { camera, physicalOffset, scaleFactor } = stateRef.current;
+      const w = screenToWorldPoint({ x: ev.clientX - rect.left, y: ev.clientY - rect.top }, camera, physicalOffset, scaleFactor);
       dispatchCanvas({ type: 'moveNode', id: d.nodeId, x: w.x - d.grabDX, y: w.y - d.grabDY });
     };
     window.addEventListener('pointermove', onMove);
@@ -131,7 +132,11 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     [],
   );
 
-  const t = worldContainerTransform(camera, physicalOffset);
+  const t = worldContainerTransform(camera, physicalOffset, scaleFactor);
+  // Grid lives in the same physical→CSS space as the world: cell size and origin
+  // are divided by scaleFactor so the grid is the same physical size on every
+  // monitor and stays glued to the content across a DPI seam.
+  const gridCell = (24 * camera.zoom) / scaleFactor;
   const viewport: CSSProperties = {
     position: 'relative',
     width: '100%',
@@ -139,10 +144,30 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     overflow: 'hidden',
     background: '#0b0d12',
     backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)',
-    backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
-    backgroundPosition: `${-camera.panX * camera.zoom - physicalOffset.x}px ${-camera.panY * camera.zoom - physicalOffset.y}px`,
+    backgroundSize: `${gridCell}px ${gridCell}px`,
+    backgroundPosition: `${(-camera.panX * camera.zoom - physicalOffset.x) / scaleFactor}px ${(-camera.panY * camera.zoom - physicalOffset.y) / scaleFactor}px`,
     cursor: 'grab',
   };
+
+  // TEMP DIAGNOSTIC (remove): per-window readout + a world-space alignment probe.
+  // The red ruler line sits at world y=0 across the whole plane; if the monitors
+  // form one continuous surface it lands at the same screen height and is
+  // unbroken across the seam. The vertical ticks mark world x = 0,1000,2000,…
+  const dbg = scene.displays.find((d) => d.id === displayId);
+  const ticks = Array.from({ length: 12 }, (_, i) => (i - 2) * 1000);
+
+  // Measurement hook for the DPI-alignment e2e test (remove with the overlay).
+  useEffect(() => {
+    (window as unknown as { __diag?: () => unknown }).__diag = () => ({
+      displayId,
+      scaleFactor,
+      physicalOffset,
+      camera,
+      bezelPx: scene.bezelPx,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    });
+  });
 
   return (
     <div ref={containerRef} style={viewport} onDoubleClick={onDoubleClick}>
@@ -155,6 +180,12 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           transform: `translate(${t.translateX}px, ${t.translateY}px) scale(${t.scale})`,
         }}
       >
+        <div style={{ position: 'absolute', left: -5000, top: 0, width: 12000, height: 2, background: 'red' }} />
+        {ticks.map((x) => (
+          <div key={x} data-world-x={x} style={{ position: 'absolute', left: x, top: -40, width: 2, height: 80, background: x === 0 ? 'cyan' : 'rgba(255,80,80,0.7)' }}>
+            <span style={{ position: 'absolute', top: 82, left: 4, color: '#f88', fontSize: 12, fontFamily: 'monospace' }}>{x}</span>
+          </div>
+        ))}
         {nodes.map((n) => (
           <div key={n.id} data-node-id={n.id} style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}>
             <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
@@ -166,6 +197,33 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           </div>
         ))}
       </div>
+      <pre
+        style={{
+          position: 'absolute',
+          left: 8,
+          bottom: 8,
+          margin: 0,
+          padding: '8px 10px',
+          background: 'rgba(0,0,0,0.8)',
+          color: '#7CFFB2',
+          font: '12px/1.5 monospace',
+          border: '1px solid #2a2f3a',
+          borderRadius: 6,
+          zIndex: 50,
+          pointerEvents: 'none',
+        }}
+      >
+        {[
+          `displayId   ${displayId}`,
+          `bounds      ${dbg ? `x${dbg.bounds.x} y${dbg.bounds.y} ${dbg.bounds.width}×${dbg.bounds.height}` : '—'}`,
+          `scaleFactor ${dbg?.scaleFactor ?? '—'}`,
+          `offset      x${Math.round(physicalOffset.x)} y${Math.round(physicalOffset.y)}`,
+          `camera      pan ${Math.round(camera.panX)},${Math.round(camera.panY)}  zoom ${camera.zoom.toFixed(3)}`,
+          `window      ${window.innerWidth}×${window.innerHeight} css px`,
+          `devicePixelRatio ${window.devicePixelRatio}`,
+          `bezelPx     ${scene.bezelPx}`,
+        ].join('\n')}
+      </pre>
     </div>
   );
 };

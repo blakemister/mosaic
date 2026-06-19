@@ -51,7 +51,7 @@ export const pickAnchor = (monitors: Bounds[]): Bounds => {
 const bezelGapBefore = (
   monitor: Bounds,
   anchor: Bounds,
-  monitors: Bounds[],
+  monitors: readonly Bounds[],
   bezelPx: number,
 ): number => {
   if (bezelPx === 0 || monitor.x <= anchor.x) return 0;
@@ -61,24 +61,68 @@ const bezelGapBefore = (
   return seamColumns.size * bezelPx;
 };
 
+/** A monitor as the offset math needs it: its DIP rect plus its DPI scale. */
+export type ScaledBounds = Bounds & { scaleFactor: number };
+
 /**
- * World offset for a monitor within its canvas group: anchor-relative position
- * plus a mosaic-bezel inset for each seam crossed to its left (NVIDIA-Surround
- * style). `y` is purely anchor-relative; `x` adds `bezelGapBefore`. With a
- * single monitor (it IS the anchor) the offset is `{ x: 0, y: 0 }`.
+ * PHYSICAL (reference-pixel) distance from `from` to `to` along one axis: each
+ * DIP segment counts for `dipWidth × scaleFactor` of the monitor covering it
+ * (`1.0` where none does). `spans` are the monitors projected onto that axis as
+ * `[lo, hi)` with their scale.
  *
- * @param group  every monitor sharing the canvas — needed to count left seams.
- *               Defaults to `[monitor, anchor]` so a 1-seam call still works.
+ * This is the crux of mixed-DPI support: a 125% monitor that is 1536 DIP wide is
+ * 1920 PHYSICAL px wide, so it must contribute 1920 — not 1536 — to a monitor's
+ * offset, or content past it slides by the accumulated DPI error. With every
+ * scale 1.0 this reduces to the plain DIP distance `to − from`.
+ */
+const physicalSpan = (
+  from: number,
+  to: number,
+  spans: readonly { lo: number; hi: number; sf: number }[],
+): number => {
+  if (to === from) return 0;
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  const cuts = new Set<number>([lo, hi]);
+  for (const s of spans) {
+    if (s.lo > lo && s.lo < hi) cuts.add(s.lo);
+    if (s.hi > lo && s.hi < hi) cuts.add(s.hi);
+  }
+  const sorted = [...cuts].sort((a, b) => a - b);
+  let phys = 0;
+  for (let i = 0; i < sorted.length - 1; i += 1) {
+    const a = sorted[i] as number;
+    const b = sorted[i + 1] as number;
+    const mid = (a + b) / 2;
+    const cover = spans.find((s) => s.lo <= mid && mid < s.hi);
+    phys += (b - a) * (cover ? cover.sf : 1);
+  }
+  return to > from ? phys : -phys;
+};
+
+/**
+ * World offset (PHYSICAL px) for a monitor within its canvas group: the physical
+ * distance from the anchor to this monitor along each axis (so mixed-DPI monitors
+ * contribute their true physical size — see {@link physicalSpan}), plus a
+ * mosaic-bezel inset for each vertical seam crossed to its left (NVIDIA-Surround
+ * style). With a single monitor (it IS the anchor) the offset is `{ x: 0, y: 0 }`.
+ *
+ * @param group  every monitor sharing the canvas — needed to integrate scale and
+ *               count left seams. Defaults to `[monitor]`.
  */
 export const monitorWorldOffset = (
-  monitor: Bounds,
+  monitor: ScaledBounds,
   anchor: Bounds,
   bezelPx: number,
-  group: Bounds[] = [monitor, anchor],
-): Point => ({
-  x: monitor.x - anchor.x + bezelGapBefore(monitor, anchor, group, bezelPx),
-  y: monitor.y - anchor.y,
-});
+  group: readonly ScaledBounds[] = [monitor],
+): Point => {
+  const xSpans = group.map((m) => ({ lo: m.x, hi: m.x + m.width, sf: m.scaleFactor }));
+  const ySpans = group.map((m) => ({ lo: m.y, hi: m.y + m.height, sf: m.scaleFactor }));
+  return {
+    x: physicalSpan(anchor.x, monitor.x, xSpans) + bezelGapBefore(monitor, anchor, group, bezelPx),
+    y: physicalSpan(anchor.y, monitor.y, ySpans),
+  };
+};
 
 // ───────────────────────────── render transform ────────────────────────────
 
@@ -87,29 +131,29 @@ export type ContainerTransform = { translateX: number; translateY: number; scale
 
 /**
  * CSS transform for a window's world container, whose children are positioned at
- * world coordinates (left/top = world x/y). A child at world point W lands at
- * screen (CSS px) `(W − pan) · zoom − physicalOffset`.
+ * world coordinates (left/top = world x/y). World is in PHYSICAL pixels (1 unit =
+ * 1 px on a 100% monitor); a child at world point W lands at this window's screen
+ * (CSS px) `((W − pan) · zoom − physicalOffset) / scaleFactor`.
  *
  * `physicalOffset` is the monitor's PHYSICAL position within the canvas group
- * (its {@link monitorWorldOffset}, bezel included) and is subtracted in SCREEN
- * space — NOT scaled by zoom — because a monitor sits at a fixed pixel offset on
- * the desk no matter how the canvas is zoomed. That keeps the monitors of one
- * canvas contiguous (one continuous surface) at every zoom level. Scaling the
- * offset by zoom instead makes the monitors overlap (show duplicates) when
- * zoomed out. Pass `{ x: 0, y: 0 }` for a lone-monitor view.
+ * (its {@link monitorWorldOffset}, bezel included), subtracted in physical space
+ * — NOT scaled by zoom — because a monitor sits at a fixed pixel offset on the
+ * desk no matter how the canvas is zoomed.
  *
- * No DPI division: CSS pixels are device-independent (DIP) — the same space as
- * Electron's display bounds — so the offset is already in the right units. The
- * SPEC's device-pixel form is just this `÷ scaleFactor`; the renderer never
- * needs it (CSS px == DIP), so this is the one canonical world→screen transform.
+ * The `÷ scaleFactor` converts physical px → this monitor's CSS px (DIP). It's
+ * what makes a continuous plane render at a UNIFORM physical size across monitors
+ * of different DPI: on a 125% monitor the same world span is drawn into fewer CSS
+ * px, so it ends up the same physical size as on a 100% monitor and the seams
+ * line up. With `scaleFactor = 1` this is the plain world→screen transform.
  */
 export const worldContainerTransform = (
   camera: Camera,
   physicalOffset: Point = { x: 0, y: 0 },
+  scaleFactor = 1,
 ): ContainerTransform => ({
-  scale: camera.zoom,
-  translateX: -camera.panX * camera.zoom - physicalOffset.x,
-  translateY: -camera.panY * camera.zoom - physicalOffset.y,
+  scale: camera.zoom / scaleFactor,
+  translateX: (-camera.panX * camera.zoom - physicalOffset.x) / scaleFactor,
+  translateY: (-camera.panY * camera.zoom - physicalOffset.y) / scaleFactor,
 });
 
 /** Inverse of {@link worldContainerTransform}: a window screen point (CSS px) → world. */
@@ -117,9 +161,10 @@ export const screenToWorldPoint = (
   screen: Point,
   camera: Camera,
   physicalOffset: Point = { x: 0, y: 0 },
+  scaleFactor = 1,
 ): Point => ({
-  x: (screen.x + physicalOffset.x) / camera.zoom + camera.panX,
-  y: (screen.y + physicalOffset.y) / camera.zoom + camera.panY,
+  x: (screen.x * scaleFactor + physicalOffset.x) / camera.zoom + camera.panX,
+  y: (screen.y * scaleFactor + physicalOffset.y) / camera.zoom + camera.panY,
 });
 
 // ───────────────────────────── monitor map (launch) ────────────────────────
@@ -223,10 +268,10 @@ export const groupByCanvas = (displays: DisplayInput[], bezelPx: number): Canvas
     }
   }
 
-  // One frame shared by every canvas: anchor + seam-counting span ALL monitors,
-  // so canvas assignment can't move any monitor's view.
-  const allBounds = displays.map((d) => d.bounds);
-  const anchor = pickAnchor(allBounds);
+  // One frame shared by every canvas: anchor + scale integration + seam-counting
+  // span ALL monitors, so canvas assignment can't move any monitor's view.
+  const allScaled: ScaledBounds[] = displays.map((d) => ({ ...d.bounds, scaleFactor: d.scaleFactor }));
+  const anchor = pickAnchor(allScaled);
 
   return order.map((canvasId) => {
     const members = byCanvas.get(canvasId) ?? [];
@@ -234,7 +279,7 @@ export const groupByCanvas = (displays: DisplayInput[], bezelPx: number): Canvas
       id: m.id,
       bounds: m.bounds,
       scaleFactor: m.scaleFactor,
-      worldOffset: monitorWorldOffset(m.bounds, anchor, bezelPx, allBounds),
+      worldOffset: monitorWorldOffset({ ...m.bounds, scaleFactor: m.scaleFactor }, anchor, bezelPx, allScaled),
     }));
     return { canvasId, anchor, monitors };
   });

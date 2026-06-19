@@ -64,6 +64,9 @@ export type DisplaySetListener = (set: DisplaySet) => void;
 
 /** Read Electron's current display layout into a normalized, sorted set. */
 const readDisplaySet = (): DisplaySet => {
+  const injected = injectedDisplaySet();
+  if (injected) return injected;
+
   const primaryId = screen.getPrimaryDisplay().id;
   const displays = screen
     .getAllDisplays()
@@ -73,6 +76,37 @@ const readDisplaySet = (): DisplaySet => {
   const primary = displays.find((d) => d.id === String(primaryId));
 
   return { displays, primaryFingerprint: primary?.fingerprint ?? null };
+};
+
+/**
+ * Test-only display override. Set `MOSAIC_FAKE_DISPLAYS` to a JSON array of
+ * `{ id, label?, bounds, scaleFactor, rotation? }` to drive the app from a
+ * synthetic monitor layout (e.g. a mixed-DPI 3-monitor rig) on a single-display
+ * machine. The first entry is treated as primary. Returns null when unset.
+ */
+const injectedDisplaySet = (): DisplaySet | null => {
+  const raw = process.env.MOSAIC_FAKE_DISPLAYS;
+  if (!raw) return null;
+  const specs = JSON.parse(raw) as Array<{
+    id: string | number;
+    label?: string;
+    bounds: { x: number; y: number; width: number; height: number };
+    scaleFactor: number;
+    rotation?: number;
+  }>;
+  const displays = specs
+    .map((s) => {
+      const base = {
+        id: String(s.id),
+        label: s.label ?? `Fake ${s.id}`,
+        bounds: s.bounds,
+        scaleFactor: s.scaleFactor,
+        rotation: s.rotation ?? 0,
+      };
+      return { ...base, fingerprint: fingerprintDisplay(base) };
+    })
+    .sort(byBounds);
+  return { displays, primaryFingerprint: displays[0]?.fingerprint ?? null };
 };
 
 /** Map one Electron display onto our normalized {@link Display}, with fingerprint. */

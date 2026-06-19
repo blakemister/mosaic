@@ -283,6 +283,23 @@ describe('groupByCanvas', () => {
     expect(offsetsOf(groupByCanvas(all, 50), 'c1')).toEqual(shared);
   });
 
+  it('mixed DPI: a 125% monitor contributes its PHYSICAL width to later offsets', () => {
+    // Blake's rig: left 1920@100%, middle 1536 DIP @125% (= 1920 physical px),
+    // right 1920@100%, in a row. The middle monitor must push the right one out by
+    // its PHYSICAL width (1920), not its DIP width (1536), or content past it drifts.
+    const displays: DisplayInput[] = [
+      display('L', 'c1', { x: -1920, y: 0, width: 1920, height: 1080 }, 1),
+      display('M', 'c1', { x: 0, y: 0, width: 1536, height: 960 }, 1.25),
+      display('R', 'c1', { x: 1536, y: 0, width: 1920, height: 1080 }, 1),
+    ];
+    const off = Object.fromEntries(
+      (groupByCanvas(displays, 0)[0]?.monitors ?? []).map((m) => [m.id, m.worldOffset]),
+    );
+    expect(off.L).toEqual({ x: 0, y: 0 }); // anchor
+    expect(off.M).toEqual({ x: 1920, y: 0 }); // L's physical width
+    expect(off.R).toEqual({ x: 3840, y: 0 }); // L(1920) + M physical(1536 × 1.25 = 1920)
+  });
+
   it('pulling the LEFTMOST monitor off a canvas does not shift the rest', () => {
     // The hardest case for the old group-anchor model: removing the anchor used
     // to flip every remaining offset. In the global frame, B and C are pinned.
@@ -427,6 +444,32 @@ describe('worldContainerTransform / screenToWorldPoint (render transform)', () =
     const t = worldContainerTransform(camera, offset);
     const screen = { x: world.x * t.scale + t.translateX, y: world.y * t.scale + t.translateY };
     expect(screenToWorldPoint(screen, camera, offset)).toEqual(world);
+  });
+
+  it('mixed-DPI seam: content stays continuous AND the same physical size across a DPI boundary', () => {
+    const camera = { panX: 0, panY: 0, zoom: 1 };
+    // Middle monitor 125% at physical offset 1920; right monitor 100% at 3840 (bezel 0).
+    const M = worldContainerTransform(camera, { x: 1920, y: 0 }, 1.25);
+    const R = worldContainerTransform(camera, { x: 3840, y: 0 }, 1);
+    // M is 1536 CSS px wide; the world point at its right edge is W = 3840.
+    const seam = 3840;
+    expect(seam * M.scale + M.translateX).toBeCloseTo(1536, 6); // M's right CSS edge
+    expect(seam * R.scale + R.translateX).toBeCloseTo(0, 6); // == R's left CSS edge — contiguous
+    // Same PHYSICAL size: a 100-world-px span is 100 physical px on both monitors.
+    expect(100 * M.scale * 1.25).toBeCloseTo(100, 6); // 80 CSS px × 125% = 100 physical
+    expect(100 * R.scale * 1).toBeCloseTo(100, 6); // 100 CSS px × 100% = 100 physical
+  });
+
+  it('screenToWorldPoint inverts the scaled (mixed-DPI) transform', () => {
+    const camera = { panX: 7, panY: 3, zoom: 0.5 };
+    const offset = { x: 1920, y: 100 };
+    const sf = 1.25;
+    const world = { x: 1000, y: 200 };
+    const tt = worldContainerTransform(camera, offset, sf);
+    const screen = { x: world.x * tt.scale + tt.translateX, y: world.y * tt.scale + tt.translateY };
+    const back = screenToWorldPoint(screen, camera, offset, sf);
+    expect(back.x).toBeCloseTo(world.x, 6);
+    expect(back.y).toBeCloseTo(world.y, 6);
   });
 
   it('cross-monitor drag hand-off: world under the cursor is continuous across a seam (bar the bezel)', () => {
