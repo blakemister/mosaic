@@ -36,6 +36,6 @@ export const registerPtyIpc = (): PtyManager => {
 
 /** Wire the renderer↔CanvasStore channels: fetch the snapshot, dispatch actions. */
 export const registerCanvasIpc = (store: CanvasStore): void => {
-  ipcMain.handle(CanvasChannel.GetState, () => store.state);
+  ipcMain.handle(CanvasChannel.GetState, () => store.scene);
   ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => store.dispatch(action));
 };

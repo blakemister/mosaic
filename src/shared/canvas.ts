@@ -4,7 +4,8 @@
  * {@link CanvasAction}s; every renderer mirrors it over IPC. Kept dependency-free
  * (only geometry's {@link Camera}) so the reducer is exhaustively unit-tested.
  */
-import type { Camera } from './geometry';
+import { groupByCanvas } from './geometry';
+import type { Bounds, Camera, Point } from './geometry';
 
 export type CanvasId = string;
 export type NodeId = string;
@@ -43,6 +44,30 @@ export const createCanvasState = (): CanvasState => ({
   assignments: {},
   cameras: {},
   nodes: {},
+});
+
+/** Default mosaic bezel inset between adjacent monitors (NVIDIA-Surround style). */
+export const DEFAULT_BEZEL_PX = 50;
+
+/** A display's geometry the renderer needs to place its world container. */
+export type DisplayGeometry = { id: string; bounds: Bounds; scaleFactor: number };
+
+/**
+ * The full picture pushed to renderers: the logical canvas (source of truth) +
+ * the physical displays + the bezel. A renderer combines these (via
+ * {@link viewForDisplay}) to compute its window's offset and visible nodes.
+ */
+export type Scene = {
+  canvas: CanvasState;
+  displays: DisplayGeometry[];
+  bezelPx: number;
+};
+
+/** An empty scene (no displays known yet). */
+export const createScene = (): Scene => ({
+  canvas: createCanvasState(),
+  displays: [],
+  bezelPx: DEFAULT_BEZEL_PX,
 });
 
 /** Actions the renderer dispatches to mutate the source-of-truth. */
@@ -84,4 +109,45 @@ export const applyCanvasAction = (state: CanvasState, action: CanvasAction): Can
       return { ...state, nodes };
     }
   }
+};
+
+/** A window's resolved view of the scene: its canvas, shared camera, world offset, nodes. */
+export type DisplayView = {
+  canvasId: CanvasId;
+  camera: Camera;
+  /** This monitor's world offset within its canvas group (bezel included). */
+  physicalOffset: Point;
+  /** Every node on this window's canvas (rendered in all the canvas's windows). */
+  nodes: CanvasNode[];
+};
+
+/**
+ * Resolve what a window should render: its canvas, the shared camera, its
+ * monitor's world offset within the canvas group (so monitors of one canvas show
+ * contiguous regions), and all the canvas's nodes. Pure — combines the logical
+ * assignments with the physical display geometry via {@link groupByCanvas}.
+ * Returns null if the display isn't assigned to a canvas yet.
+ */
+export const viewForDisplay = (scene: Scene, displayId: string): DisplayView | null => {
+  const canvasId = scene.canvas.assignments[displayId];
+  if (!canvasId) return null;
+
+  const inputs = scene.displays
+    .filter((d) => scene.canvas.assignments[d.id])
+    .map((d) => ({
+      id: d.id,
+      canvasId: scene.canvas.assignments[d.id] as CanvasId,
+      bounds: d.bounds,
+      scaleFactor: d.scaleFactor,
+    }));
+
+  const group = groupByCanvas(inputs, scene.bezelPx).find((g) => g.canvasId === canvasId);
+  const physicalOffset = group?.monitors.find((m) => m.id === displayId)?.worldOffset ?? { x: 0, y: 0 };
+
+  return {
+    canvasId,
+    camera: scene.canvas.cameras[canvasId] ?? DEFAULT_CAMERA,
+    physicalOffset,
+    nodes: Object.values(scene.canvas.nodes).filter((n) => n.canvasId === canvasId),
+  };
 };

@@ -123,7 +123,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/renderer/hud/CanvasPicker.tsx`, `src/main/window-manager.ts`,
     `src/renderer/store.ts`.
 
-- [ ] **T3.5 — Spanning + drag-across-bezel (integration)**
+- [x] **T3.5 — Spanning + drag-across-bezel (integration)**
   - Acceptance: success criterion #4 — two monitors on one canvas render a node contiguously
     across the seam (mosaic bezel inset); a terminal can be dragged from one monitor onto the
     next; a node straddling the seam renders clipped in both windows; PTY output is broadcast to

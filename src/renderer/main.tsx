@@ -18,7 +18,7 @@ const App = () => {
   useEffect(() => {
     const unsubscribe = connectCanvasStore();
     // Read-only E2E seam for the canvas mirror.
-    window.__canvasState = () => useCanvasStore.getState().canvas;
+    window.__canvasState = () => useCanvasStore.getState().scene.canvas;
     return () => {
       unsubscribe();
       delete window.__canvasState;

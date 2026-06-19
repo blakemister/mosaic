@@ -5,7 +5,7 @@
  * Canvas / Assignment in M2 / M3).
  */
 
-import type { CanvasAction, CanvasState } from './canvas';
+import type { CanvasAction, Scene } from './canvas';
 
 /** Renderer→main request/response channels (ipcRenderer.invoke / ipcMain.handle). */
 export const IpcChannel = {
@@ -123,11 +123,11 @@ export type MosaicApi = {
     onExit: (listener: (msg: PtyExit) => void) => Unsubscribe;
   };
   canvas: {
-    /** Fetch the current canvas state (renderer mount). */
-    getState: () => Promise<CanvasState>;
+    /** Fetch the current scene (renderer mount). */
+    getState: () => Promise<Scene>;
     /** Dispatch an action to the main-process source of truth. */
     dispatch: (action: CanvasAction) => void;
-    /** Subscribe to canvas-state pushes; returns an unsubscribe. */
-    onState: (listener: (state: CanvasState) => void) => Unsubscribe;
+    /** Subscribe to scene pushes; returns an unsubscribe. */
+    onState: (listener: (scene: Scene) => void) => Unsubscribe;
   };
 };

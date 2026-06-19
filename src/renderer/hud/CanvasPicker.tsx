@@ -7,8 +7,8 @@ import { dispatchCanvas, useCanvasStore } from '../store';
  * restart. "+ new" moves this monitor onto a fresh, isolated canvas.
  */
 export const CanvasPicker = ({ displayId }: { displayId: string }) => {
-  const assignments = useCanvasStore((s) => s.canvas.assignments);
-  const cameras = useCanvasStore((s) => s.canvas.cameras);
+  const assignments = useCanvasStore((s) => s.scene.canvas.assignments);
+  const cameras = useCanvasStore((s) => s.scene.canvas.cameras);
   const current = assignments[displayId];
 
   const canvasIds = useMemo(

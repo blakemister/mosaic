@@ -20,7 +20,7 @@ const serializeTerminal = (term: Terminal): string => {
  * Keystrokes flow to the PTY; PTY output renders live; the pane stays sized to
  * its container (fit → SIGWINCH); closing it kills the PTY.
  */
-export const TerminalPane = ({ id }: { id: string }) => {
+export const TerminalPane = ({ id, owned }: { id: string; owned: boolean }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
 
@@ -69,19 +69,25 @@ export const TerminalPane = ({ id }: { id: string }) => {
       return true;
     });
 
-    window.__readTerminal = () => serializeTerminal(term);
+    (window.__terminals ??= {})[id] = () => serializeTerminal(term);
 
+    // Keystrokes route to the PTY by id, so any window showing this node can
+    // drive it; only the focused xterm fires onData, so input stays single.
     const keystrokes = term.onData((data) => pty.input(data));
 
-    void pty.spawn(term.cols, term.rows).catch((err: unknown) => {
-      term.writeln(`\r\n\x1b[31mFailed to start shell: ${String(err)}\x1b[0m`);
-    });
+    // Only the owner window spawns the PTY; mirror windows just render its
+    // broadcast output (every window of the canvas gets pty:data).
+    if (owned) {
+      void pty.spawn(term.cols, term.rows).catch((err: unknown) => {
+        term.writeln(`\r\n\x1b[31mFailed to start shell: ${String(err)}\x1b[0m`);
+      });
+    }
 
     // Keep the PTY's size in lockstep with the pane.
     const observer = new ResizeObserver(() => {
       try {
         fit.fit();
-        pty.resize(term.cols, term.rows);
+        if (owned) pty.resize(term.cols, term.rows);
       } catch {
         // pane detached mid-resize
       }
@@ -91,12 +97,13 @@ export const TerminalPane = ({ id }: { id: string }) => {
     return () => {
       observer.disconnect();
       keystrokes.dispose();
-      pty.kill();
+      // Only the owner kills the PTY; a mirror unmounting must not end it.
+      if (owned) pty.kill();
       term.dispose();
       termRef.current = null;
-      if (window.__readTerminal) delete window.__readTerminal;
+      delete window.__terminals?.[id];
     };
-  }, [id, pty]);
+  }, [id, pty, owned]);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }} />;
 };

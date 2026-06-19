@@ -1,6 +1,8 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { IpcChannel } from '@shared/types';
 import type { DisplaySet } from '@shared/types';
+import { DEFAULT_BEZEL_PX, type DisplayGeometry } from '@shared/canvas';
+import { groupByCanvas } from '@shared/geometry';
 import { registerCanvasIpc, registerPtyIpc } from './ipc';
 import { CanvasStore } from './canvas-store';
 import { DisplayManager } from './display-manager';
@@ -26,26 +28,45 @@ const ensureAssigned = (store: CanvasStore, set: DisplaySet): void => {
 const NODE_W = 800;
 const NODE_H = 480;
 
-/** Give each monitor a starter terminal it owns, laid out left-to-right in world space. */
+/** The physical display geometry renderers need to place their world containers. */
+const toGeometry = (set: DisplaySet): DisplayGeometry[] =>
+  set.displays.map((d) => ({ id: d.id, bounds: d.bounds, scaleFactor: d.scaleFactor }));
+
+/**
+ * Give each monitor a starter terminal it owns, placed near that monitor's world
+ * offset so it lands ON its own monitor (not off-screen behind a physical offset).
+ */
 const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
-  set.displays.forEach((display, index) => {
+  const inputs = set.displays.map((d) => ({
+    id: d.id,
+    canvasId: store.state.assignments[d.id] ?? DEFAULT_CANVAS,
+    bounds: d.bounds,
+    scaleFactor: d.scaleFactor,
+  }));
+  const offsets = new Map<string, { x: number; y: number }>();
+  for (const group of groupByCanvas(inputs, DEFAULT_BEZEL_PX)) {
+    for (const monitor of group.monitors) offsets.set(monitor.id, monitor.worldOffset);
+  }
+
+  for (const display of set.displays) {
     const id = `term-${display.id}`;
-    if (store.state.nodes[id]) return;
+    if (store.state.nodes[id]) continue;
     const canvasId = store.state.assignments[display.id] ?? DEFAULT_CANVAS;
+    const offset = offsets.get(display.id) ?? { x: 0, y: 0 };
     store.dispatch({
       type: 'addNode',
       node: {
         id,
         canvasId,
         ownerDisplayId: display.id,
-        x: 40 + index * (NODE_W + 80),
-        y: 40,
+        x: offset.x + 40,
+        y: offset.y + 40,
         width: NODE_W,
         height: NODE_H,
         ptyId: id,
       },
     });
-  });
+  }
 };
 
 void app.whenReady().then(() => {
@@ -58,6 +79,7 @@ void app.whenReady().then(() => {
   const displayManager = new DisplayManager();
   ensureAssigned(canvasStore, displayManager.displaySet);
   seedNodes(canvasStore, displayManager.displaySet);
+  canvasStore.setDisplays(toGeometry(displayManager.displaySet));
   registerCanvasIpc(canvasStore);
 
   // One frameless window per physical monitor, pinned to its bounds; reconciled
@@ -69,6 +91,7 @@ void app.whenReady().then(() => {
   displayManager.onChange((set) => {
     ensureAssigned(canvasStore, set);
     seedNodes(canvasStore, set);
+    canvasStore.setDisplays(toGeometry(set));
   });
 
   app.on('activate', () => {
