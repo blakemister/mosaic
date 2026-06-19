@@ -43,7 +43,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
     the child process (Task Manager / `tasklist`).
   - Files: `src/main/pty-manager.ts`, `src/main/ipc.ts`, `src/preload/index.ts`.
 
-- [ ] **T1.3 — xterm pane wired end-to-end (renderer) ★ Checkpoint A**
+- [x] **T1.3 — xterm pane wired end-to-end (renderer) ★ Checkpoint A**
   - Acceptance: an xterm pane mounts; keystrokes route to the PTY and output renders live;
     running `claude` launches Claude Code with a working interactive prompt/slash menu, arrow-key
     history, and alt-screen TUIs (vim/htop); fit addon resize sends SIGWINCH and reflows;

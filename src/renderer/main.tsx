@@ -1,81 +1,69 @@
-import { type CSSProperties, StrictMode, useEffect, useState } from 'react';
+import { type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { APP_NAME } from '@shared/constants';
-import type { MosaicApi } from '@shared/types';
+import { TerminalPane } from './terminal/TerminalPane';
 
-declare global {
-  interface Window {
-    mosaic: MosaicApi;
-  }
-}
-
-const App = () => {
-  const [status, setStatus] = useState('connecting…');
-
-  useEffect(() => {
-    window.mosaic
-      .ping()
-      .then((reply) => {
-        // Verify step for T0.2: this line prints `pong` in the renderer console.
-        console.log(`[Mosaic] IPC round-trip reply: ${reply}`);
-        setStatus(`IPC round-trip: ${reply}`);
-      })
-      .catch((err: unknown) => {
-        console.error('[Mosaic] IPC ping failed', err);
-        setStatus('IPC round-trip: failed');
-      });
-  }, []);
-
-  return (
-    <div style={styles.root}>
-      <div style={styles.dragbar} />
-      <div style={styles.center}>
-        <h1 style={styles.title}>{APP_NAME}</h1>
-        <p style={styles.status}>{status}</p>
-      </div>
-    </div>
-  );
-};
+const App = () => (
+  <div style={styles.root}>
+    <header style={styles.titlebar}>
+      <span style={styles.brand}>{APP_NAME}</span>
+      <button
+        type="button"
+        style={styles.close}
+        onClick={() => window.close()}
+        title="Close window"
+      >
+        ✕
+      </button>
+    </header>
+    <main style={styles.body}>
+      <TerminalPane />
+    </main>
+  </div>
+);
 
 const styles: Record<string, CSSProperties> = {
   root: {
     height: '100vh',
-    margin: 0,
-    background: 'radial-gradient(120% 120% at 50% 0%, #161a23 0%, #0b0d12 60%)',
-    color: '#e6e9ef',
-    fontFamily: 'system-ui, -apple-system, Segoe UI, sans-serif',
     display: 'flex',
     flexDirection: 'column',
+    background: '#0b0d12',
+    color: '#e6e9ef',
+    fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
   },
-  dragbar: {
-    height: 36,
-    // Frameless: this strip lets the user drag the window.
+  titlebar: {
+    height: 34,
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 6px 0 12px',
+    background: '#11141c',
+    // Frameless: drag the window by this bar; the close button opts out below.
     WebkitAppRegion: 'drag',
   } as CSSProperties,
-  center: {
+  brand: {
+    fontSize: 12,
+    fontWeight: 600,
+    letterSpacing: '0.04em',
+    opacity: 0.7,
+  },
+  close: {
+    WebkitAppRegion: 'no-drag',
+    width: 28,
+    height: 24,
+    border: 'none',
+    borderRadius: 6,
+    background: 'transparent',
+    color: '#e6e9ef',
+    fontSize: 12,
+    cursor: 'pointer',
+  } as CSSProperties,
+  body: {
     flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  title: {
-    fontSize: 64,
-    fontWeight: 700,
-    letterSpacing: '-0.03em',
-    margin: 0,
-  },
-  status: {
-    fontSize: 14,
-    opacity: 0.6,
-    margin: 0,
-    fontVariantNumeric: 'tabular-nums',
+    minHeight: 0,
+    padding: 8,
   },
 };
 
-createRoot(document.getElementById('root') as HTMLElement).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+createRoot(document.getElementById('root') as HTMLElement).render(<App />);

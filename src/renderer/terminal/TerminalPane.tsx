@@ -1,0 +1,92 @@
+import { useEffect, useRef, useState } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
+import '@xterm/xterm/css/xterm.css';
+import { usePty } from './usePty';
+
+/** Serialize the visible + scrollback buffer to text (read-only E2E seam). */
+const serializeTerminal = (term: Terminal): string => {
+  const buf = term.buffer.active;
+  const lines: string[] = [];
+  for (let i = 0; i < buf.length; i++) {
+    lines.push(buf.getLine(i)?.translateToString(true) ?? '');
+  }
+  return lines.join('\n');
+};
+
+/**
+ * A single interactive terminal pane: an xterm bound to a main-process PTY.
+ * Keystrokes flow to the PTY; PTY output renders live; the pane stays sized to
+ * its container (fit → SIGWINCH); closing it kills the PTY.
+ */
+export const TerminalPane = () => {
+  const [id] = useState(() => crypto.randomUUID());
+  const containerRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+
+  const pty = usePty(id, {
+    onData: (data) => termRef.current?.write(data),
+    onExit: () => termRef.current?.writeln('\r\n\x1b[2m[process exited]\x1b[0m'),
+  });
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const term = new Terminal({
+      fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.2,
+      cursorBlink: true,
+      allowProposedApi: true,
+      theme: { background: '#0b0d12', foreground: '#e6e9ef', cursor: '#e6e9ef' },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(container);
+
+    // GPU renderer for many panes; silently fall back if WebGL is unavailable.
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      term.loadAddon(webgl);
+    } catch {
+      // canvas/DOM renderer remains in place
+    }
+
+    termRef.current = term;
+    fit.fit();
+    term.focus();
+
+    window.__readTerminal = () => serializeTerminal(term);
+
+    const keystrokes = term.onData((data) => pty.input(data));
+
+    void pty.spawn(term.cols, term.rows).catch((err: unknown) => {
+      term.writeln(`\r\n\x1b[31mFailed to start shell: ${String(err)}\x1b[0m`);
+    });
+
+    // Keep the PTY's size in lockstep with the pane.
+    const observer = new ResizeObserver(() => {
+      try {
+        fit.fit();
+        pty.resize(term.cols, term.rows);
+      } catch {
+        // pane detached mid-resize
+      }
+    });
+    observer.observe(container);
+
+    return () => {
+      observer.disconnect();
+      keystrokes.dispose();
+      pty.kill();
+      term.dispose();
+      termRef.current = null;
+      if (window.__readTerminal) delete window.__readTerminal;
+    };
+  }, [id, pty]);
+
+  return <div ref={containerRef} style={{ width: '100%', height: '100%' }} />;
+};
