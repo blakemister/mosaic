@@ -108,9 +108,12 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
     `tests/unit/canvas-store.test.ts`.
 
 - [x] **T3.3 — Infinite canvas + pan/zoom (renderer)**
-  - Acceptance: a world container is transformed by `camera × (1/scaleFactor) + physicalOffset`
-    (from `geometry.ts`); terminal panes sit at world coords; pan (drag/space) and zoom (wheel)
-    update the canvas camera via main and stay in sync across all that canvas's windows.
+  - Acceptance: a world container is transformed by `css = ((world − pan)·zoom − physicalOffset) /
+    scaleFactor` (`worldContainerTransform`, `geometry.ts`); world units are PHYSICAL px and
+    `physicalOffset` is subtracted AFTER zoom, never multiplied by it; terminal panes sit at world
+    coords; pan (drag/middle-mouse) and zoom (wheel) update the canvas camera via main and stay in
+    sync across all that canvas's windows. *(Transform/offset model evolved post-T3.3 across
+    `da7c8db`, `bbfefcd`, `f0a926e` — see T3.7.)*
   - Verify: manual — pan/zoom moves content; on two windows of one canvas they track together
     (target <16ms).
   - Files: `src/renderer/canvas/CanvasView.tsx`, `src/renderer/canvas/useCamera.ts`,
@@ -125,10 +128,12 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 - [x] **T3.5 — Spanning + drag-across-bezel (integration)**
   - Acceptance: success criterion #4 — two monitors on one canvas render a node contiguously
-    across the seam (mosaic bezel inset); a terminal can be dragged from one monitor onto the
-    next; a node straddling the seam renders clipped in both windows; PTY output is broadcast to
-    all the canvas's windows. Monitors on different canvases stay isolated.
-  - Verify: manual on 3-monitor rig — drag a live terminal across the bezel; split the monitors
+    across the seam (**gapless by default**, `DEFAULT_BEZEL_PX = 0`; raise it to model a frame
+    gap); a terminal can be dragged from one monitor onto the next; a node straddling the seam
+    renders in both windows; PTY output is fanned out to all windows. Monitors on different
+    canvases stay isolated. *(Cross-monitor drag uses a broadcast world-space hand-off because
+    pointer events don't cross BrowserWindows — see T3.8.)*
+  - Verify: manual on 3-monitor rig — drag a live terminal across the seam; split the monitors
     onto separate canvases and confirm isolation.
   - Files: `src/renderer/canvas/CanvasView.tsx`, `src/main/window-manager.ts`,
     `src/main/canvas-store.ts`.
@@ -139,7 +144,29 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Verify: assign monitors, restart the app, confirm assignments restored.
   - Files: `src/main/persistence.ts`, `src/main/canvas-store.ts`, `src/main/index.ts`.
 
-> **CHECKPOINT C** — spanning + persistence; success criteria 1, 4, 5, 6 met.
+- [x] **T3.7 — Mixed-DPI uniform-physical-size rendering** *(emerged post-Checkpoint C)*
+  - Acceptance: world coordinates are PHYSICAL px; each window renders at `zoom/scaleFactor` and
+    `offset/scaleFactor` so a continuous plane is the same physical size across mixed-DPI monitors;
+    `physicalSpan` integrates per-monitor scale (a 125% monitor contributes its true physical
+    width); offsets anchored over ALL displays are stable across reassignment (`e1c9400`); a
+    perpendicular-axis tie-break handles stacked/2D (`1232a09`); the 8px `<body>` margin is reset.
+  - Verify: `tests/e2e/dpi-alignment.spec.ts` via `MOSAIC_FAKE_DISPLAYS` asserts every world point
+    collapses onto one continuous, uniform line across the 125% seam; geometry unit tests for the
+    mixed-DPI + stacked cases. Commits `da7c8db`, `e1c9400`, `f0a926e`, `1232a09`, `86ef702`.
+  - Files: `src/shared/geometry.ts`, `src/shared/canvas.ts`, `src/renderer/canvas/CanvasView.tsx`,
+    `src/renderer/canvas/useCamera.ts`, `src/renderer/index.html`, `src/main/display-manager.ts`.
+
+- [x] **T3.8 — Cross-window node-drag hand-off** *(emerged post-Checkpoint C)*
+  - Acceptance: pointer events don't cross Electron BrowserWindows, so node drag broadcasts a
+    monitor-independent world-space `DragState` (`scene.drag`, `grabDX/grabDY`); whichever window
+    the cursor is over drives `moveNode` with its own `physicalOffset`; all five end-paths
+    (pointerup, button-up off-window in the bezel gap, pointercancel, blur, unmount-while-driving)
+    route through `setDrag(null)`, redundant ends dropped.
+  - Verify: drag a terminal across all 3 monitors — stays under the cursor; geometry test asserts
+    seam continuity. Commit `021abf6`; `CanvasView.tsx`, `canvas.ts`, `canvas-store.ts`.
+
+> **CHECKPOINT C** — spanning + persistence; success criteria 1, 4, 5, 6 met. (Mixed-DPI + drag
+> hardening, T3.7/T3.8, landed after C while validating on the real rig.)
 
 ---
 
@@ -152,24 +179,45 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/renderer/shell/TitleBar.tsx`, `src/renderer/shell/AppBar.tsx`,
     `src/renderer/styles/*`.
 
-- [x] **T4.2 — Launch / control screen**
-  - Acceptance: a launch view shows detected monitors and lets you assign canvases before
-    entering, with an "Enter the workspace" transition — either wiring the imported
-    `Multi-Monitor.dc.html` (needs the `claudeusercontent.com` bundle URL/HTML) or a native rebuild.
+- [x] **T4.2 — Launch / control screen** *(native rebuild; first-run-only behind `ALWAYS_SHOW_LAUNCH`)*
+  - Acceptance: a launch view shows detected monitors (floor-plan via `layoutMonitors`) and lets
+    you assign canvases before entering, with an "Enter the workspace" transition. Shipped as a
+    **native React rebuild** (not the imported HTML); first-run-only, the workspace wordmark
+    reopens it; entering broadcasts `scene.entered` to every window. (`68ede97`, `9a16aca`.)
   - Verify: manual — launch shows the monitor map + assignment, transitions into the canvas.
-  - Files: `src/renderer/launch/LaunchScreen.tsx`, `src/renderer/store.ts`.
+  - Files: `src/renderer/launch/LaunchScreen.tsx`, `src/shared/launch.ts`, `src/main/index.ts`.
 
 - [ ] **T4.3 — Packaging (Windows installer)**
   - Acceptance: `npm run package` produces an installable Windows build that launches and pins a
     window per monitor.
   - Verify: install the artifact and run it on the 3-monitor rig.
-  - Files: `electron-builder.yml`, `package.json` (build config).
+  - Files: `electron-builder.yml`, `package.json` (build config). *(neither exists yet.)*
 
-> **CHECKPOINT D** — native-feeling launch/control screen; packaged installer.
+> **CHECKPOINT D — ◐ IN PROGRESS:** T4.2 launch/control screen done; T4.1 (native chrome) and T4.3
+> (Windows installer) pending. T4.1's `shell/` files and T4.3's `electron-builder.yml` don't exist yet.
 
 ---
 
-### Open questions still pending (from SPEC.md §Open Questions)
-Name (Mosaic?) · persistence location/format · control-plane shape (overlay vs window) ·
-first-run default assignment · whether to wire the imported design HTML or rebuild natively.
-None block M0–M3; they surface again at M4.
+### Resolved decisions
+The SPEC's original Open Questions are all resolved by shipped code: name = **Mosaic**; persistence
+= fingerprint-keyed JSON `layout.json` in `userData` (T3.6); control plane = native launch/control
+screen (T4.2) + per-monitor `CanvasPicker` HUD (T3.4); first-run default = all monitors share
+canvas `'main'` (`DEFAULT_CANVAS`); launch screen = native React rebuild, not the imported HTML.
+
+### PTY-model reconciliation (M1 ↔ M3)
+T1.3 acceptance said "closing the pane kills the PTY", but the M3 hardening (`f79c381`) deliberately
+changed this: **spawn is idempotent and panes never kill the PTY on unmount** (`killAll` reaps on
+quit), so reassigning a monitor doesn't end its live `claude` session. This supersedes T1.3 and
+SPEC Success Criterion #3. ⚑ **Needs Blake's call** on the intended explicit-close/cleanup semantics.
+
+### Open follow-ups (surfaced during the build)
+- [ ] **Vertical-seam bezel** — `bezelGapBefore` applies the inset per VERTICAL seam (x-axis) only;
+  stacked monitors get no horizontal-seam bezel (`f79c381` deferred it). ⚑ Decide if a y-axis bezel
+  is wanted now that bezel default is 0.
+- [ ] **Broader 2D mixed-DPI tests** — current coverage is a horizontal row + one stacked case;
+  add 3+ DPIs in L/T arrangements, diagonal-only adjacency, both-axis overlap.
+- [ ] **Surface `ALWAYS_SHOW_LAUNCH` in the UI** instead of a source flag; polish the "you are here"
+  marker / canvas color patches on the launch screen.
+- [x] **Diagnostic overlay removed** — the temporary per-window ruler/ticks/readout (`f0a926e`) was
+  removed (`86ef702`) once mixed-DPI alignment was signed off; only the minimal read-only
+  `window.__diag` seam is kept for the e2e.

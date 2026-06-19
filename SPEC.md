@@ -1,7 +1,9 @@
 # Spec: Mosaic — Multi-Monitor Infinite Canvas for Claude Code
 
-> Working title "Mosaic" (the multi-monitor mosaic concept). Rename freely.
-> Status: **Phase 1 — Specify.** Awaiting human approval before Plan/Tasks/Implement.
+> Product name: **Mosaic** (package `mosaic`; `APP_NAME` in `src/shared/constants.ts`).
+> Status: **Implemented through M3 + T4.2.** Pending: T4.1 (native chrome polish), T4.3 (Windows
+> installer). Living document — reconciled to the code at each post-mortem; see `tasks/lessons.md`
+> for the gotchas log and the git log for fix rationale.
 
 ## Objective
 
@@ -58,31 +60,49 @@ Monitors are **viewports**; canvases are the **documents**. A live, reassignable
    arrangement — it's how the app knows which monitor is which and where each sits. We read OS
    geometry; we never guess.
 2. **One window per monitor:** borderless window sized/positioned to exactly fill each display's
-   bounds. DPI handled per-window.
-3. **Group → contiguous offset:** for monitors sharing a canvas, pick an anchor (leftmost); each
-   window's `physicalOffset` is `(its bounds − anchor bounds)` — a **fixed SCREEN-pixel** position.
-   Camera (pan/zoom) is shared across the group in WORLD space; each monitor's offset is applied
-   in SCREEN space **after** the zoom (a monitor sits at a fixed pixel offset on the desk no matter
-   how the canvas is zoomed). Worked example — must hold at *every* zoom: two 1920px monitors,
-   A offset `{0,0}`, B offset `{1920,0}`, camera `{pan:0, zoom:0.5}`. World x=3840 lands at A's
-   right edge (`3840·0.5 − 0 = 1920px`) AND B's left edge (`3840·0.5 − 1920 = 0px`) → contiguous.
-   The WRONG form `−(pan+offset)·zoom` puts B's left edge at `−960px`, sliding B's view onto A so
-   terminals duplicate across monitors. → seamless drag-across, no duplication, at any zoom.
-4. **Bezel = mosaic-accurate (default on, toggleable):** between adjacent monitors in a group the
-   world advances by `monitor width + ~50px bezel`, hiding a strip "behind" the seam like
-   NVIDIA Surround. Toggle to gapless.
-5. **Live reassignment:** changing a monitor's canvas recomputes its group/anchor/offset and
-   re-renders. The design's "1/2/3 HUD selector" becomes the real per-monitor canvas picker —
-   the launch screen *is* the control plane.
+   bounds. Each window renders at its own DPI scale (see #3).
+3. **World = PHYSICAL pixels; render `÷ scaleFactor`.** World coordinates are physical px (1 unit
+   = 1px on a 100% monitor). A child at world `W` lands at this window's CSS px
+   `((W − pan)·zoom − physicalOffset) / scaleFactor`. The camera (pan/zoom) is shared across the
+   group in WORLD space; `physicalOffset` is the monitor's PHYSICAL position, subtracted **after**
+   zoom (never multiplied by it — a monitor sits at a fixed offset on the desk no matter how the
+   canvas is zoomed). The `÷ scaleFactor` converts physical px → this monitor's CSS px, which is
+   what makes a continuous plane render at the **same physical size** across mixed-DPI monitors so
+   the seams line up. (`worldContainerTransform` + `screenToWorldPoint` inverse, `shared/geometry.ts`.)
+   - **Offsets integrate physical widths** — `physicalOffset` is NOT `bounds − anchor`. It
+     integrates each DIP segment by the `scaleFactor` of the monitor covering it (`physicalSpan`),
+     so a 125%/1536-DIP monitor contributes its true **1920 physical px** to later offsets (all
+     scales 1.0 ⇒ plain DIP distance). A perpendicular-axis tie-break handles stacked/2D layouts.
+   - **One global frame** — the anchor (leftmost, tie-break topmost) is picked once over **all**
+     present displays, not per canvas group, so a monitor's offset depends only on its own physical
+     position and reassignment can't slide any other monitor's view.
+   - **Worked example** (must hold at *every* zoom; `scaleFactor = 1` here so `÷ scaleFactor` = 1):
+     two 1920px monitors, A offset `{0,0}`, B offset `{1920,0}`, camera `{pan:0, zoom:0.5}`. World
+     x=3840 lands at A's right edge (`3840·0.5 − 0 = 1920px`) AND B's left edge (`3840·0.5 − 1920
+     = 0px`) → contiguous. The WRONG form `−(pan+offset)·zoom` puts B's left edge at `−960px`,
+     duplicating terminals — the zoom-bug (lessons #1).
+4. **Bezel default 0 (gapless):** `DEFAULT_BEZEL_PX = 0` (`shared/canvas.ts`) — a perfectly gapless
+   plane: no hidden strip, no hop when a node crosses a seam. Raise it to model the physical frame
+   gap between screens (NVIDIA-Surround style), hiding a strip "behind" the seam.
+5. **Cross-window drag hand-off:** pointer events do NOT cross Electron `BrowserWindow`s, so a node
+   drag broadcasts a monitor-independent world-space `DragState` (`scene.drag`); whichever window
+   the cursor is physically over drives `moveNode` using its own `physicalOffset`. All end-paths
+   (pointerup, button-up off-window in the bezel gap, pointercancel, blur, unmount-while-driving)
+   route through `setDrag(null)`. (lessons #6.)
+6. **Live reassignment:** changing a monitor's canvas recomputes only which monitors share its
+   camera and see its nodes (offsets are stable). The per-monitor canvas picker is the real "1/2/3
+   selector"; the native launch screen *is* the control plane.
 
 ### Baked-in defaults
 - OS arrangement is the source of truth for geometry.
 - Monitors get a **stable fingerprint** (label + resolution + position) so assignments survive
   reboot/replug.
-- Mosaic bezels on by default.
+- Bezel default is **0 (gapless)**; raise `DEFAULT_BEZEL_PX` to model frame gaps.
 - A canvas's pan/zoom is unified across its monitors (that's what "continuous" means).
-- A new pane opens a **plain shell** — you `cd` and run `claude` yourself, exactly like your
-  terminal. No "new Claude pane" launcher/shortcut in v1.
+- A new pane opens a **plain shell** (PowerShell on Windows) — you `cd` and run `claude` yourself.
+  No "new Claude pane" launcher in v1. The PTY is **idempotent-spawned** (first window of a canvas
+  creates it; others attach to its broadcast output) and a pane **never kills the PTY on unmount**
+  — only `killAll` on quit reaps shells, so reassigning a monitor doesn't end its session.
 
 ## Tech Stack
 
@@ -100,21 +120,26 @@ Monitors are **viewports**; canvases are the **documents**. A live, reassignable
 
 - **Main process**
   - `DisplayManager` — enumerate displays, fingerprint them, watch `display-added` /
-    `display-removed` / `display-metrics-changed`.
+    `display-removed` / `display-metrics-changed`. `MOSAIC_FAKE_DISPLAYS` (env, JSON) injects a
+    synthetic layout for tests.
   - `WindowManager` — create/destroy one `BrowserWindow` per display; keep each pinned to its
     bounds across arrangement changes.
   - `CanvasStore` — **single source of truth**: canvases, monitor→canvas assignments, nodes
-    (world coords), per-canvas camera. Broadcasts diffs to windows.
-  - `PtyManager` — spawn/kill `node-pty` processes; pipe data out, accept input in.
-- **Preload** — `contextBridge` exposing a typed, validated IPC API (contextIsolation **on**,
-  nodeIntegration **off**).
-- **Renderer (per window)** — knows its `displayId`; subscribes to its canvas slice; renders the
-  world container by `screen = (world − pan) × zoom − physicalOffset` (device px: `÷ scaleFactor`);
-  hosts xterm panes. `pan`/`world` are WORLD units (scaled by `zoom`); `physicalOffset` is the
-  monitor's FIXED SCREEN-PIXEL position — subtracted **after** `zoom`, NEVER multiplied by it (at
-  `zoom === 1` the wrong reading is indistinguishable, so tests MUST cover `zoom !== 1`).
-  A node straddling a seam is rendered (clipped) in both windows of that canvas; PTY output is
-  broadcast to all the canvas's windows; only the focused window sends input.
+    (world coords), per-canvas camera, plus display geometry, `bezelPx`, the `entered` phase, and
+    the active `drag`. Broadcasts the **full `Scene` snapshot** on every change (small enough to
+    keep pan/zoom <16ms).
+  - `PtyManager` — `spawn` (idempotent) / `write` / `resize` / `kill` / `killAll` `node-pty`
+    processes; `spawn(req)` takes `{id, cols, rows, shell?, cwd?}`. Output is fanned out; pane
+    close does NOT kill the PTY.
+- **Preload** — `createMosaicApi` over a `contextBridge` typed, validated IPC API (contextIsolation
+  **on**, nodeIntegration **off**, sandbox **on**).
+- **Renderer (per window)** — knows its `displayId`; mirrors the `Scene`; renders the world
+  container by `css = ((world − pan)·zoom − physicalOffset) ÷ scaleFactor` — world is PHYSICAL px,
+  `physicalOffset` is the monitor's physical position subtracted **after** `zoom` (NEVER multiplied
+  by it; at `zoom === 1` the wrong reading is indistinguishable, so tests MUST cover `zoom !== 1`),
+  and the whole result is divided by this monitor's `scaleFactor`. A node straddling a seam renders
+  in both windows of that canvas. **PTY output is fanned out to ALL windows and filtered by pty id
+  in the renderer**; input stays single because only the focused xterm emits keystrokes.
 
 ## Commands
 
@@ -135,27 +160,36 @@ Package:    npm run package      # electron-builder → Windows installer
 ```
 src/
   main/                  → Electron main process
-    index.ts             → app bootstrap
-    display-manager.ts   → detect + fingerprint + watch displays
+    index.ts             → app bootstrap (seed nodes, restore/persist layout, lifecycle)
+    display-manager.ts   → detect + watch displays; MOSAIC_FAKE_DISPLAYS injection
+    display-fingerprint.ts → stable label+resolution+position fingerprint
     window-manager.ts    → one BrowserWindow per display, pinning
-    canvas-store.ts      → canvases, assignments, nodes, cameras (source of truth)
-    pty-manager.ts       → node-pty lifecycle + data piping
-    ipc.ts               → typed IPC handlers
+    window-reconcile.ts  → pure add/remove/move diff of windows vs displays
+    canvas-store.ts      → source of truth: canvas + displays + bezel + entered + drag; broadcasts Scene
+    pty-manager.ts       → node-pty lifecycle (idempotent spawn / write / resize / kill / killAll)
+    persistence.ts       → atomic fingerprint-keyed layout.json read/write
+    ipc.ts               → typed IPC handlers (pty, canvas)
   preload/
-    index.ts             → contextBridge typed API
+    index.ts             → contextBridge wiring → window.mosaic
+    api.ts               → createMosaicApi(transport) (pure, unit-tested)
   renderer/
-    main.tsx             → per-window app entry (reads displayId)
-    canvas/              → infinite-canvas world container, pan/zoom, nodes
-    terminal/            → xterm pane component, fit/resize
-    hud/                 → per-monitor canvas picker (the launch/control plane)
-    store.ts             → Zustand store synced over IPC
+    main.tsx             → per-window entry; launch-screen ↔ workspace phase switch
+    canvas/CanvasView.tsx, useCamera.ts → world container, pan/zoom, cross-window drag
+    terminal/TerminalPane.tsx, usePty.ts → xterm pane + PTY wiring
+    launch/LaunchScreen.tsx → native launch/control screen (the control plane)
+    hud/CanvasPicker.tsx → per-monitor live canvas reassignment
+    store.ts             → Zustand store mirroring the Scene over IPC
   shared/
-    geometry.ts          → PURE world↔screen, grouping, bezel math (the crux)
-    types.ts             → Display, Canvas, Node, Assignment, IPC message types
+    geometry.ts          → PURE world↔screen (physical-px), physicalSpan, grouping, bezel (the crux)
+    canvas.ts            → canvas domain: CanvasState reducer, Scene, DragState, viewForDisplay
+    types.ts             → Display, IPC channels + payloads, MosaicApi contract
+    launch.ts            → pure launch-screen policy (shouldEnterWorkspace)
+    constants.ts         → APP_NAME, etc.
 tests/
-  unit/                  → vitest (geometry.test.ts is the priority suite)
-  e2e/                   → playwright-electron
-SPEC.md                  → this document (living)
+  unit/                  → vitest: geometry, canvas-reducer, canvas-view, fingerprint,
+                           persistence, pty-manager, window-reconcile, preload-api, launch
+  e2e/                   → playwright-electron: terminal, canvas-sync, persistence, dpi-alignment
+SPEC.md  tasks/plan.md  tasks/todo.md  tasks/lessons.md  → living docs (this + plan + tasks + gotchas)
 ```
 
 ## Code Style
@@ -164,27 +198,32 @@ Strict TS. `const` + arrow fns, `type` over `interface`, nullish/optional chaini
 Geometry is pure and dependency-free so it can be exhaustively tested.
 
 ```ts
-// shared/geometry.ts — pure, the part we unit-test hardest
+// shared/geometry.ts — pure, the part we unit-test hardest. World = PHYSICAL px.
 export type Bounds = { x: number; y: number; width: number; height: number };
 export type Camera = { panX: number; panY: number; zoom: number };
+export type ScaledBounds = Bounds & { scaleFactor: number };
 
-/** World offset for a monitor within its canvas group, anchor-relative + bezel-aware. */
+/** Physical-px world offset for a monitor within its canvas group: integrates each DIP segment
+ *  by the covering monitor's scale (physicalSpan, so a 125% monitor contributes its true physical
+ *  width), plus a bezel inset per vertical seam to its left. Anchored over ALL present displays. */
 export const monitorWorldOffset = (
-  monitor: Bounds,
+  monitor: ScaledBounds,
   anchor: Bounds,
   bezelPx: number,
+  group: readonly ScaledBounds[] = [monitor],
 ): { x: number; y: number } => ({
-  x: monitor.x - anchor.x + bezelGapBefore(monitor, anchor, bezelPx),
-  y: monitor.y - anchor.y,
+  x: physicalSpan(anchor.x, monitor.x, xSpans, prefer) + bezelGapBefore(monitor, anchor, group, bezelPx),
+  y: physicalSpan(anchor.y, monitor.y, ySpans, prefer),
 });
 
-// main/pty-manager.ts — fail fast, never swallow
-const spawnPty = (id: string, shell: string, cwd: string): IPty => {
-  const pty = ptySpawn(shell, [], { name: 'xterm-color', cols: 80, rows: 24, cwd, env: process.env });
-  pty.onData((data) => broadcastToCanvasWindows(id, { type: 'pty:data', id, data }));
-  pty.onExit(({ exitCode }) => broadcastToCanvasWindows(id, { type: 'pty:exit', id, exitCode }));
-  return pty;
-};
+// main/pty-manager.ts — fail fast, never swallow. spawn is idempotent; never killed on unmount.
+spawn(req: PtySpawnRequest): void {              // { id, cols, rows, shell?, cwd? }
+  if (this.#ptys.has(req.id)) return;            // idempotent: a node's shell outlives any view
+  const pty = ptySpawn(req.shell ?? defaultShell(), [], { name: 'xterm-color',
+    cols: req.cols, rows: req.rows, cwd: req.cwd, env: process.env });
+  pty.onData((data) => this.#onData({ id: req.id, data }));      // fanned out to all windows by id
+  pty.onExit(({ exitCode }) => this.#onExit({ id: req.id, exitCode }));
+}
 ```
 
 ## Testing Strategy
@@ -197,11 +236,19 @@ const spawnPty = (id: string, shell: string, cwd: string): IPty => {
   monitors stay contiguous at every zoom** — a world point on the A|B seam maps to A's right edge
   and B's left edge (exact screen px), asserted **absolutely** (a round-trip is NOT sufficient: a
   wrong-but-invertible map passes its own inverse). Plus `canvas-store` reducer logic.
-- **E2E (Playwright + Electron):** smoke — app launches, creates exactly one window per mocked
-  display, spawns a PTY pane, echoes input→output.
-- **Manual multi-monitor:** true cross-display behavior (drag across a real bezel, hotplug) is
-  verified by hand on Blake's 3-monitor setup; CI can't fake physical displays. Document the
-  manual checklist.
+- **E2E (Playwright + Electron):** smoke — app launches, creates one window per display, spawns a
+  PTY pane, echoes input→output; canvas state mirrors main; assignments survive a restart.
+- **Mixed-DPI alignment (automated, no hardware):** `MOSAIC_FAKE_DISPLAYS` (env, JSON array, first
+  entry primary) injects a synthetic layout so a single-display box can host all N windows.
+  `tests/e2e/dpi-alignment.spec.ts` reproduces the real 3-monitor rig (L 1920@100% mounted 283px
+  higher, M 1536-DIP@125% = 1920 physical, R 1920@100%) and asserts every world point collapses
+  onto one continuous, uniform-physical-size line across the 125% seam (`deskX == worldX`).
+- **Manual multi-monitor:** physical hotplug + drag-across on Blake's real rig still gets a
+  hands-on pass at checkpoints; most alignment is now reproducible in CI via the injection seam.
+- **Post-mortem note:** `bbfefcd` removed the dead `worldToScreen`/`screenToWorld`/`ScreenTransform`
+  that still encoded the buggy world-space offset convention; `worldContainerTransform` (+
+  `screenToWorldPoint` inverse) is the single canonical transform. Round-trips are insufficient —
+  keep the absolute-seam + `zoom ∈ {0.5,1,2}` + `offset ≠ {0,0}` requirement above (lessons #1).
 - Tests validate behavior, not coverage padding. No trivial getter tests.
 
 ## Boundaries
@@ -226,21 +273,34 @@ const spawnPty = (id: string, shell: string, cwd: string): IPty => {
 3. **Terminal (fully interactive):** a pane spawns a real PTY; focusing it routes keystrokes to
    that process; running `claude` launches Claude Code and its interactive prompt/slash menu,
    arrow-key history, and alt-screen TUIs (vim/htop) all work; output renders live; resizing the
-   pane sends SIGWINCH and reflows (fit addon); copy/paste works; closing the pane kills the PTY.
-4. **Spanning:** two monitors assigned to one canvas let a terminal be dragged continuously
-   across the bezel seam (mosaic gap visible); assigning them to different canvases isolates them.
+   pane sends SIGWINCH and reflows (fit addon); copy/paste works. **PTY lifecycle (superseded in
+   M3, `f79c381`):** spawn is idempotent and a pane does NOT kill the PTY on unmount — only
+   `killAll` on quit reaps shells, so reassigning a monitor keeps its live `claude` session. *(The
+   original "closing the pane kills the PTY" wording is intentionally retired; confirm the desired
+   explicit-close/cleanup semantics — see `tasks/lessons.md` #7 and the plan's open decisions.)*
+4. **Spanning:** two monitors assigned to one canvas let a terminal be dragged continuously across
+   the seam — **gapless by default** (`DEFAULT_BEZEL_PX = 0`, no hop); raising `bezelPx`
+   reintroduces the mosaic gap. The drag is a broadcast world-space hand-off (pointer events don't
+   cross `BrowserWindow`s). Assigning the monitors to different canvases isolates them.
 5. **Persistence:** monitor→canvas assignments survive an app restart via fingerprint.
 6. **Sync:** pan/zoom on a canvas updates all its monitors together (target <16ms).
 
-## Open Questions
+## Resolved decisions
 
-1. **Product name** — keep "Mosaic" or something else?
-2. **Persistence** — where/format for assignments + layout (JSON in `app.getPath('userData')`
-   assumed). OK?
-3. **Control plane shape** — is the canvas picker a always-present HUD overlay on each monitor
-   (hotkey to summon), a dedicated control window, or both? The design reads like a per-monitor HUD.
-4. **Default first-run assignment** — all monitors → one shared canvas (shows off spanning
-   immediately, matches the 7,680×1440 design) vs. each monitor → its own canvas?
-5. **Design launch screen** — wire the imported `Multi-Monitor.dc.html` in as the literal intro
-   (needs the `claudeusercontent.com` bundle URL or the HTML), or rebuild that visual natively?
+All of the original open questions are settled by shipped code:
+1. **Name** — **Mosaic** (`package.json` name `mosaic`; `APP_NAME` in `shared/constants.ts`).
+2. **Persistence** — fingerprint-keyed JSON `layout.json` in `app.getPath('userData')`:
+   `assignmentsByFingerprint` + per-canvas cameras; atomic temp+rename write; assignments saved
+   immediately, cameras debounced 250ms, flushed on quit; merged (not replaced) across sessions so
+   an unplugged monitor keeps its mapping; fingerprint collisions warn, never silently drop.
+   (`main/persistence.ts`, `main/index.ts`.)
+3. **Control plane** — a **native launch/control screen** (`renderer/launch/LaunchScreen.tsx`):
+   monitor floor-plan + per-monitor canvas assignment + "Enter the workspace" → the canvas. The
+   workspace wordmark reopens it; a per-monitor `CanvasPicker` HUD does live reassignment.
+4. **First-run default** — all monitors share canvas `'main'` (`DEFAULT_CANVAS`, `ensureAssigned`).
+5. **Launch screen** — a **native React rebuild**, not the imported `Multi-Monitor.dc.html`.
+   First-run-only behind `ALWAYS_SHOW_LAUNCH` (pure `shouldEnterWorkspace`, `shared/launch.ts`,
+   unit-tested both states); entering broadcasts `scene.entered` to every window at once.
+
+Open follow-ups now live in `tasks/todo.md`; the gotchas log is `tasks/lessons.md`.
 ```

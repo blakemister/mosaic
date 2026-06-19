@@ -234,7 +234,7 @@ export type GroupedMonitor = {
   id: string;
   bounds: Bounds;
   scaleFactor: number;
-  /** {@link monitorWorldOffset} for this monitor within its group (DIP). */
+  /** {@link monitorWorldOffset} for this monitor within its group (physical px). */
   worldOffset: Point;
 };
 

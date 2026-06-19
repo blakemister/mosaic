@@ -1,7 +1,17 @@
 # Implementation Plan: Mosaic — Multi-Monitor Infinite Canvas
 
-Derived from `SPEC.md` (locked). Phase 2–3 artifact (Plan + Tasks). Read-only — no code yet.
-Task checklist lives in `tasks/todo.md`.
+Derived from `SPEC.md`. **Implemented through M3 + T4.2**; M4 remainder (T4.1 native chrome, T4.3
+installer) pending. Living record — see `tasks/todo.md` for per-task status, `tasks/lessons.md` for
+the gotchas log, and the git log for post-mortems.
+
+### Coordinate model (as built) — supersedes the geometry stubs below
+World coordinates are **PHYSICAL px** (1 unit = 1px on a 100% monitor). Canonical render transform:
+`css = ((world − pan)·zoom − physicalOffset) / scaleFactor` (`worldContainerTransform` +
+`screenToWorldPoint` inverse, `geometry.ts`). Offsets integrate cumulative physical widths via
+`physicalSpan`, anchored over **all** present displays (one global frame, `e1c9400`), with a
+perpendicular-axis tie-break for stacked/2D layouts (`1232a09`). Cross-monitor node drag uses a
+broadcast world-space `scene.drag` hand-off because pointer events don't cross `BrowserWindow`s
+(`021abf6`). Default bezel is **0 / gapless** (`canvas.ts`, `86ef702`).
 
 ## Objective recap
 
@@ -60,12 +70,14 @@ terminal across a real bezel." Every task leaves the app launchable.
 | **M3** Canvas engine | T3.2 → T3.3 → T3.4 → T3.5 → T3.6 | yes (T3.1 first) | — |
 | **M4** Polish | T4.1 / T4.2 / T4.3 | independent | each other |
 
-**Checkpoint A (after M1):** ★ interactive-terminal proof — you can type `claude` into a pane and
-use its TUI. *This is the "did we do it right" gate; stop and confirm before M3.*
-**Checkpoint B (after M2):** one borderless window pinned per monitor; hotplug add/removes it;
-each window runs an interactive terminal.
-**Checkpoint C (after M3):** spanning + persistence — success criteria 1, 4, 5, 6 met.
-**Checkpoint D (after M4):** native-feeling launch/control screen; packaged installer.
+**Checkpoint A (after M1) — ✅ DONE:** interactive-terminal proof; type `claude` into a pane and
+use its TUI (`daa2fac`, `d6a3ba0`).
+**Checkpoint B (after M2) — ✅ DONE:** one borderless window pinned per monitor; hotplug add/removes
+it; each runs an interactive terminal (`47156b1`).
+**Checkpoint C (after M3) — ✅ DONE:** spanning + persistence; success criteria 1, 4, 5, 6 met
+(`55c1648`, `45b3f69`, `f79c381`). Mixed-DPI + cross-window drag hardened post-C (`f0a926e`, `021abf6`).
+**Checkpoint D (after M4) — ◐ IN PROGRESS:** launch/control screen done (T4.2, `68ede97`/`9a16aca`);
+T4.1 native chrome + T4.3 installer pending.
 
 **Workflow note:** M1, M2, and T3.1 touch disjoint files and can fan out in parallel in the
 `/workflow`. M3 (after T3.1) and M4 are sequential. Recommended: do **M0 → M1 inline** to bank
@@ -73,18 +85,24 @@ the proof, then fan **M2 + T3.1** in parallel, then run M3, then M4.
 
 ## Risks & mitigations
 
-| Risk | Mitigation |
+| Risk | Outcome |
 |---|---|
-| `node-pty` native ABI mismatch with Electron | Rebuild via `electron-rebuild`/prebuilds; verify in T1.2 immediately — fail fast. |
-| Mixed-DPI window pinning on Windows (bounds are DIP relative to primary scale) | Centralize all px↔DIP conversions in `geometry.ts`; verify pinning on the real 3-monitor rig early in T2.2. |
-| Same PTY rendered in two windows when a node straddles a seam | Broadcast PTY data to all the canvas's windows; only the focused window sends input; accept transient dual-xterm cost. |
-| True multi-monitor behavior isn't CI-testable | Exhaustive **pure** geometry unit tests (T3.1) + a documented manual checklist for cross-display checks. |
-| Many live terminals tax the canvas | xterm `webgl` addon; defer off-screen pane virtualization to a later milestone. |
-| Renderer security (terminals run arbitrary commands) | `contextIsolation` on, `nodeIntegration` off, validated IPC — enforced from T0.2. |
+| `node-pty` native ABI mismatch with Electron | **RESOLVED — no break.** node-pty 1.1.0 N-API prebuilds are ABI-stable across Node (modules 137) and Electron 42 (modules 146); `electron-rebuild` was unnecessary. Verified by a real PTY round-trip + ConPTY tree-kill in T1.2 (`daa2fac`); the `AttachConsole failed` error is cosmetic. (lessons #8) |
+| Mixed-DPI rendering (bounds are DIP; per-monitor scale) | **MATERIALIZED — the biggest late effort.** The "centralize px↔DIP" mitigation was wrong about the model. Fixed with a **physical-pixel world**: render `÷ scaleFactor`; `monitorWorldOffset` integrates each DIP segment by its covering monitor's scale (`physicalSpan`); a perpendicular tie-break handles stacked/2D; the 8px body margin was reset. Reproduced off-rig via `MOSAIC_FAKE_DISPLAYS` + `dpi-alignment.spec.ts`. (`da7c8db`, `e1c9400`, `f0a926e`, `1232a09`; lessons #2–5) |
+| Same PTY rendered in two windows when a node straddles a seam | **RESOLVED.** `spawn` is idempotent (first window creates, others attach to broadcast output by id); panes do NOT kill the PTY on unmount, so reassigning a monitor doesn't end its shell (`killAll` reaps on quit). Owner/mirror split dropped (`f79c381`). Output broadcasts to all windows; only the focused xterm emits input. (lessons #7) |
+| True multi-monitor behavior isn't CI-testable | **Mostly resolved.** Pure geometry unit tests (T3.1) PLUS `MOSAIC_FAKE_DISPLAYS` injection + `dpi-alignment.spec.ts` reproduce a 3-monitor mixed-DPI rig in CI; physical hotplug/drag still gets a manual pass. (lessons #12) |
+| Many live terminals tax the canvas | xterm `webgl` addon; off-screen pane virtualization deferred to a later milestone. |
+| Renderer security (terminals run arbitrary commands) | **Held from T0.2 (`40d4619`):** `contextIsolation` on, `nodeIntegration` off, sandbox on, typed/validated `contextBridge` IPC. |
 
 ## Verification discipline
 
 - `npm run typecheck && npm run lint && npm test` green before every commit.
 - `geometry.ts` stays pure (no Electron imports) so its suite is the fast correctness backbone.
 - Each task's `Verify` step in `tasks/todo.md` is run before the task is checked off.
-- Cross-display behavior verified by hand on Blake's 3-monitor setup at Checkpoints B and C.
+- Cross-display behavior gets a hands-on pass on Blake's 3-monitor rig at checkpoints — but
+  cross-DPI alignment is now ALSO reproduced in automation: `MOSAIC_FAKE_DISPLAYS` injects a
+  synthetic 3-monitor mixed-DPI layout and `tests/e2e/dpi-alignment.spec.ts` asserts every world
+  point collapses onto one continuous line across the 125% seam.
+- Run an **adversarial review** on every non-trivial subsystem before "done" — it caught real bugs
+  in the bezel, the cross-window drag, and the PTY model (lessons #12). Keep `tasks/lessons.md`
+  current as the gotchas log.
