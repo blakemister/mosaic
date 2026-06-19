@@ -133,7 +133,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/renderer/canvas/CanvasView.tsx`, `src/main/window-manager.ts`,
     `src/main/canvas-store.ts`.
 
-- [ ] **T3.6 — Persistence**
+- [x] **T3.6 — Persistence**
   - Acceptance: success criterion #5 — monitor→canvas assignments (keyed by fingerprint) and
     layout save to JSON in `app.getPath('userData')` and restore on launch.
   - Verify: assign monitors, restart the app, confirm assignments restored.

@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { test, expect, _electron, type ElectronApplication, type Page } from '@playwright/test';
 
 type TerminalWindow = Window & {
@@ -14,7 +16,10 @@ const readOwn = (): Promise<string> =>
   page.evaluate((id) => (window as unknown as TerminalWindow).__terminals?.[id]?.() ?? '', nodeId);
 
 test.beforeAll(async () => {
-  app = await _electron.launch({ args: [resolve(__dirname, '../../out/main/index.js')] });
+  const userDataDir = mkdtempSync(join(tmpdir(), 'mosaic-e2e-'));
+  app = await _electron.launch({
+    args: [resolve(__dirname, '../../out/main/index.js'), `--user-data-dir=${userDataDir}`],
+  });
   page = await app.firstWindow();
   const displayId = await page.evaluate(() => new URLSearchParams(location.search).get('displayId'));
   nodeId = `term-${displayId}`;

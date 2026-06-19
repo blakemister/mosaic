@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { IpcChannel } from '@shared/types';
 import type { DisplaySet } from '@shared/types';
@@ -7,6 +8,7 @@ import { registerCanvasIpc, registerPtyIpc } from './ipc';
 import { CanvasStore } from './canvas-store';
 import { DisplayManager } from './display-manager';
 import { WindowManager } from './window-manager';
+import { fromFingerprintAssignments, loadLayout, saveLayout, toFingerprintAssignments } from './persistence';
 
 /** First-run default: every monitor shares one canvas (shows off spanning). */
 const DEFAULT_CANVAS = 'main';
@@ -75,12 +77,40 @@ void app.whenReady().then(() => {
 
   // Source of truth for the canvas world. Seed default assignments before any
   // window exists so the first snapshot each renderer fetches is complete.
+  const layoutPath = join(app.getPath('userData'), 'layout.json');
   const canvasStore = new CanvasStore();
   const displayManager = new DisplayManager();
+
+  // Restore saved monitor→canvas assignments + cameras, matched by fingerprint.
+  const saved = loadLayout(layoutPath);
+  if (saved) {
+    const restored = fromFingerprintAssignments(saved.assignmentsByFingerprint, displayManager.displaySet.displays);
+    for (const [displayId, canvasId] of Object.entries(restored)) {
+      canvasStore.dispatch({ type: 'assignMonitor', displayId, canvasId });
+    }
+    for (const [canvasId, camera] of Object.entries(saved.cameras)) {
+      canvasStore.dispatch({ type: 'setCamera', canvasId, camera });
+    }
+  }
+
   ensureAssigned(canvasStore, displayManager.displaySet);
   seedNodes(canvasStore, displayManager.displaySet);
   canvasStore.setDisplays(toGeometry(displayManager.displaySet));
   registerCanvasIpc(canvasStore);
+
+  // Persist the layout (debounced) whenever assignments or cameras change.
+  const fingerprintOf = (displayId: string): string | undefined =>
+    displayManager.displaySet.displays.find((d) => d.id === displayId)?.fingerprint;
+  const persistNow = (): void =>
+    saveLayout(layoutPath, {
+      assignmentsByFingerprint: toFingerprintAssignments(canvasStore.state.assignments, fingerprintOf),
+      cameras: canvasStore.state.cameras,
+    });
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  canvasStore.setOnChange(() => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(persistNow, 500);
+  });
 
   // One frameless window per physical monitor, pinned to its bounds; reconciled
   // on every hotplug/arrangement change with no restart (Checkpoint B).
@@ -104,6 +134,8 @@ void app.whenReady().then(() => {
   // Tear down cleanly: kill every PTY (no orphaned shells) and detach the
   // display/window managers' listeners before the process exits.
   app.on('before-quit', () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    persistNow(); // flush the latest layout
     ptyManager.killAll();
     windowManager.dispose();
     displayManager.dispose();

@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { test, expect, _electron, type ElectronApplication, type Page } from '@playwright/test';
 import type { CanvasState } from '../../src/shared/canvas';
 import type { MosaicApi } from '../../src/shared/types';
@@ -15,7 +17,10 @@ const readCanvas = (): Promise<CanvasState> =>
   page.evaluate(() => (window as unknown as CanvasWindow).__canvasState!());
 
 test.beforeAll(async () => {
-  app = await _electron.launch({ args: [resolve(__dirname, '../../out/main/index.js')] });
+  const userDataDir = mkdtempSync(join(tmpdir(), 'mosaic-e2e-'));
+  app = await _electron.launch({
+    args: [resolve(__dirname, '../../out/main/index.js'), `--user-data-dir=${userDataDir}`],
+  });
   page = await app.firstWindow();
   await page.waitForFunction(() => typeof (window as unknown as CanvasWindow).__canvasState === 'function');
 });
