@@ -13,6 +13,48 @@ export const IpcChannel = {
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel];
 
+// ───────────────────────────── PTY (terminal) ──────────────────────────────
+// A pane owns one PTY, addressed by a renderer-generated `id`. Commands flow
+// renderer→main; output/exit events flow main→renderer (broadcast to every
+// window of the PTY's canvas once spanning lands in M3).
+
+export const PtyChannel = {
+  /** renderer → main (invoke): create a PTY; resolves when spawned, rejects on failure. */
+  Spawn: 'pty:spawn',
+  /** renderer → main (send): write user keystrokes to a PTY. */
+  Input: 'pty:input',
+  /** renderer → main (send): resize a PTY (cols/rows) → SIGWINCH + reflow. */
+  Resize: 'pty:resize',
+  /** renderer → main (send): kill a PTY because its pane closed. */
+  Kill: 'pty:kill',
+  /** main → renderer (send): a PTY produced output. */
+  Data: 'pty:data',
+  /** main → renderer (send): a PTY process exited. */
+  Exit: 'pty:exit',
+} as const;
+
+export type PtyChannelName = (typeof PtyChannel)[keyof typeof PtyChannel];
+
+/** Spawn a PTY. `shell`/`cwd` are filled by main (PowerShell + home dir on Windows). */
+export type PtySpawnRequest = {
+  id: string;
+  cols: number;
+  rows: number;
+  shell?: string;
+  cwd?: string;
+};
+
+export type PtyInput = { id: string; data: string };
+export type PtyResize = { id: string; cols: number; rows: number };
+export type PtyKill = { id: string };
+export type PtyData = { id: string; data: string };
+export type PtyExit = { id: string; exitCode: number; signal?: number };
+
+/** Returned by event subscriptions so the renderer can detach the listener. */
+export type Unsubscribe = () => void;
+
+// ───────────────────────────── window.mosaic ───────────────────────────────
+
 /** The typed surface the preload exposes on `window.mosaic`. */
 export type MosaicApi = {
   ping: () => Promise<'pong'>;

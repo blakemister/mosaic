@@ -28,7 +28,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ## M1 — Interactive terminal, single window (★ proof · sequential)
 
-- [ ] **T1.1 — PTY IPC contract**
+- [x] **T1.1 — PTY IPC contract**
   - Acceptance: `shared/types.ts` defines PTY message types (`pty:spawn`, `pty:data`,
     `pty:input`, `pty:resize`, `pty:exit`) + channel names; imported by both main and renderer;
     compiles.
