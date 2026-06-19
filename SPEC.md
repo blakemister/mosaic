@@ -60,8 +60,14 @@ Monitors are **viewports**; canvases are the **documents**. A live, reassignable
 2. **One window per monitor:** borderless window sized/positioned to exactly fill each display's
    bounds. DPI handled per-window.
 3. **Group → contiguous offset:** for monitors sharing a canvas, pick an anchor (leftmost); each
-   window renders the canvas world offset by `(its bounds − anchor bounds)`. Camera (pan/zoom)
-   is shared across the group; the physical offset is added on top. → seamless drag-across.
+   window's `physicalOffset` is `(its bounds − anchor bounds)` — a **fixed SCREEN-pixel** position.
+   Camera (pan/zoom) is shared across the group in WORLD space; each monitor's offset is applied
+   in SCREEN space **after** the zoom (a monitor sits at a fixed pixel offset on the desk no matter
+   how the canvas is zoomed). Worked example — must hold at *every* zoom: two 1920px monitors,
+   A offset `{0,0}`, B offset `{1920,0}`, camera `{pan:0, zoom:0.5}`. World x=3840 lands at A's
+   right edge (`3840·0.5 − 0 = 1920px`) AND B's left edge (`3840·0.5 − 1920 = 0px`) → contiguous.
+   The WRONG form `−(pan+offset)·zoom` puts B's left edge at `−960px`, sliding B's view onto A so
+   terminals duplicate across monitors. → seamless drag-across, no duplication, at any zoom.
 4. **Bezel = mosaic-accurate (default on, toggleable):** between adjacent monitors in a group the
    world advances by `monitor width + ~50px bezel`, hiding a strip "behind" the seam like
    NVIDIA Surround. Toggle to gapless.
@@ -103,7 +109,10 @@ Monitors are **viewports**; canvases are the **documents**. A live, reassignable
 - **Preload** — `contextBridge` exposing a typed, validated IPC API (contextIsolation **on**,
   nodeIntegration **off**).
 - **Renderer (per window)** — knows its `displayId`; subscribes to its canvas slice; renders the
-  world container transformed by `camera × (1/scaleFactor) + physicalOffset`; hosts xterm panes.
+  world container by `screen = (world − pan) × zoom − physicalOffset` (device px: `÷ scaleFactor`);
+  hosts xterm panes. `pan`/`world` are WORLD units (scaled by `zoom`); `physicalOffset` is the
+  monitor's FIXED SCREEN-PIXEL position — subtracted **after** `zoom`, NEVER multiplied by it (at
+  `zoom === 1` the wrong reading is indistinguishable, so tests MUST cover `zoom !== 1`).
   A node straddling a seam is rendered (clipped) in both windows of that canvas; PTY output is
   broadcast to all the canvas's windows; only the focused window sends input.
 
@@ -181,9 +190,13 @@ const spawnPty = (id: string, shell: string, cwd: string): IPty => {
 ## Testing Strategy
 
 - **Unit (Vitest) — primary:** `shared/geometry.ts` is pure and is where multi-monitor
-  correctness lives — the spanning offset, anchor selection, bezel insets, and world↔screen
-  transforms get exhaustive table-driven tests against mock display arrangements (1/2/3 monitors,
-  mixed DPI, monitor-above, reassignment). Plus `canvas-store` reducer logic.
+  correctness lives — the spanning offset, anchor selection, bezel insets, and the world→screen
+  transform get exhaustive table-driven tests over the **cross product** of mock arrangements
+  (1/2/3 monitors, mixed DPI, monitor-above, reassignment) **× camera zoom ∈ {0.5, 1, 2}**, with at
+  least one cell where `zoom !== 1` AND `offset !== {0,0}` at once. Required invariant: **adjacent
+  monitors stay contiguous at every zoom** — a world point on the A|B seam maps to A's right edge
+  and B's left edge (exact screen px), asserted **absolutely** (a round-trip is NOT sufficient: a
+  wrong-but-invertible map passes its own inverse). Plus `canvas-store` reducer logic.
 - **E2E (Playwright + Electron):** smoke — app launches, creates exactly one window per mocked
   display, spawns a PTY pane, echoes input→output.
 - **Manual multi-monitor:** true cross-display behavior (drag across a real bezel, hotplug) is
@@ -205,8 +218,9 @@ const spawnPty = (id: string, shell: string, cwd: string): IPty => {
 ## Success Criteria (specific, testable)
 
 1. **Geometry (unit):** for mocked 1/2/3-monitor arrangements (incl. mixed DPI and a monitor
-   placed above), `monitorWorldOffset` + world↔screen produce correct per-monitor offsets with
-   and without bezel. Green test suite.
+   placed above), the world→screen transform produces correct per-monitor offsets with and without
+   bezel, AND keeps adjacent monitors exactly contiguous at `zoom != 1` (no overlap/duplication).
+   Green test suite.
 2. **Pinning:** on launch the app creates exactly one borderless window filling each detected
    monitor's bounds; hotplugging adds/removes the matching window without restart.
 3. **Terminal (fully interactive):** a pane spawns a real PTY; focusing it routes keystrokes to

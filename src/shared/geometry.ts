@@ -80,52 +80,6 @@ export const monitorWorldOffset = (
   y: monitor.y - anchor.y,
 });
 
-// ───────────────────────────── world ↔ screen ──────────────────────────────
-
-/**
- * Inputs that map a canvas world point into one monitor's device-pixel screen
- * space. `physicalOffset` is the monitor's {@link monitorWorldOffset} (in DIP);
- * `scaleFactor` is its DPI (1.0 / 1.5 / 2.0…).
- */
-export type ScreenTransform = {
-  camera: Camera;
-  scaleFactor: number;
-  physicalOffset: Point;
-};
-
-/**
- * World → screen for a monitor, per the SPEC formula
- * `camera × (1/scaleFactor) + physicalOffset`:
- *
- *   screen = ((world − pan) × zoom + physicalOffset) × (1 / scaleFactor)
- *
- * The camera (pan/zoom) is applied in world units, the physical offset stitches
- * monitors of a group into one plane, and the whole thing is divided by the DPI
- * scale to land in device pixels. Exact inverse of {@link screenToWorld}.
- */
-export const worldToScreen = (world: Point, t: ScreenTransform): Point => {
-  const { camera, scaleFactor, physicalOffset } = t;
-  return {
-    x: ((world.x - camera.panX) * camera.zoom + physicalOffset.x) / scaleFactor,
-    y: ((world.y - camera.panY) * camera.zoom + physicalOffset.y) / scaleFactor,
-  };
-};
-
-/**
- * Screen → world: the exact algebraic inverse of {@link worldToScreen}. For any
- * finite transform with `zoom !== 0` this is a true round-trip
- * (`screenToWorld(worldToScreen(p)) === p`).
- *
- *   world = (screen × scaleFactor − physicalOffset) / zoom + pan
- */
-export const screenToWorld = (screen: Point, t: ScreenTransform): Point => {
-  const { camera, scaleFactor, physicalOffset } = t;
-  return {
-    x: (screen.x * scaleFactor - physicalOffset.x) / camera.zoom + camera.panX,
-    y: (screen.y * scaleFactor - physicalOffset.y) / camera.zoom + camera.panY,
-  };
-};
-
 // ───────────────────────────── render transform ────────────────────────────
 
 /** A window's world-container CSS transform: translate (px) then uniform scale. */
@@ -145,8 +99,9 @@ export type ContainerTransform = { translateX: number; translateY: number; scale
  * zoomed out. Pass `{ x: 0, y: 0 }` for a lone-monitor view.
  *
  * No DPI division: CSS pixels are device-independent (DIP) — the same space as
- * Electron's display bounds — so the offset is already in the right units (cf.
- * {@link worldToScreen}, the DPI-explicit form from the SPEC).
+ * Electron's display bounds — so the offset is already in the right units. The
+ * SPEC's device-pixel form is just this `÷ scaleFactor`; the renderer never
+ * needs it (CSS px == DIP), so this is the one canonical world→screen transform.
  */
 export const worldContainerTransform = (
   camera: Camera,

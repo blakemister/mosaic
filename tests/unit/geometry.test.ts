@@ -2,13 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   pickAnchor,
   monitorWorldOffset,
-  worldToScreen,
-  screenToWorld,
   worldContainerTransform,
   screenToWorldPoint,
   groupByCanvas,
 } from '../../src/shared/geometry';
-import type { Bounds, Camera, DisplayInput, Point, ScreenTransform } from '../../src/shared/geometry';
+import type { Bounds, DisplayInput } from '../../src/shared/geometry';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -142,86 +140,6 @@ describe('monitorWorldOffset', () => {
     expect(monitorWorldOffset(left, anc, 0, group)).toEqual({ x: 0, y: 0 });
     expect(monitorWorldOffset(primary, anc, 0, group)).toEqual({ x: 1920, y: 0 });
     expect(monitorWorldOffset(primary, anc, 50, group)).toEqual({ x: 1970, y: 0 });
-  });
-});
-
-// ── world ↔ screen round-trips ──────────────────────────────────────────────
-
-describe('worldToScreen / screenToWorld', () => {
-  it('explicit hand-computed forward transform', () => {
-    // world (200,100); pan (50,10) zoom 2; offset (1920,0); scaleFactor 2.
-    //   sx = ((200−50)*2 + 1920) / 2 = (300 + 1920)/2 = 2220/2 = 1110
-    //   sy = ((100−10)*2 + 0)    / 2 = (180)/2          = 90
-    const t: ScreenTransform = {
-      camera: { panX: 50, panY: 10, zoom: 2 },
-      scaleFactor: 2,
-      physicalOffset: { x: 1920, y: 0 },
-    };
-    expect(worldToScreen({ x: 200, y: 100 }, t)).toEqual({ x: 1110, y: 90 });
-  });
-
-  it('identity transform (zoom 1, scale 1, no pan/offset) is a no-op', () => {
-    const t: ScreenTransform = {
-      camera: { panX: 0, panY: 0, zoom: 1 },
-      scaleFactor: 1,
-      physicalOffset: { x: 0, y: 0 },
-    };
-    const p: Point = { x: 123.5, y: -42 };
-    expect(worldToScreen(p, t)).toEqual(p);
-    expect(screenToWorld(p, t)).toEqual(p);
-  });
-
-  // Exhaustive round-trip matrix: zoom != 1, scaleFactor in {1,1.5,2}, non-zero
-  // pan and non-zero physicalOffset, and negative coordinates.
-  const cameras: Camera[] = [
-    { panX: 0, panY: 0, zoom: 1 },
-    { panX: 50, panY: -30, zoom: 2 },
-    { panX: -120, panY: 75, zoom: 0.5 },
-    { panX: 333.25, panY: -12.5, zoom: 1.5 },
-  ];
-  const scaleFactors = [1, 1.5, 2];
-  const offsets: Point[] = [
-    { x: 0, y: 0 },
-    { x: 1920, y: 0 },
-    { x: 1970, y: -1080 },
-    { x: -1920, y: 540 },
-  ];
-  const worldPoints: Point[] = [
-    { x: 0, y: 0 },
-    { x: 400, y: 250 },
-    { x: -777.5, y: 333.25 },
-    { x: 12345.6, y: -9876.5 },
-  ];
-
-  for (const camera of cameras) {
-    for (const scaleFactor of scaleFactors) {
-      for (const physicalOffset of offsets) {
-        const t: ScreenTransform = { camera, scaleFactor, physicalOffset };
-        for (const world of worldPoints) {
-          it(`round-trips world ${JSON.stringify(world)} @ zoom=${camera.zoom} scale=${scaleFactor} off=${JSON.stringify(physicalOffset)}`, () => {
-            const screen = worldToScreen(world, t);
-            const back = screenToWorld(screen, t);
-            expect(back.x).toBeCloseTo(world.x, 9);
-            expect(back.y).toBeCloseTo(world.y, 9);
-            // and the reverse direction is an inverse too.
-            const world2 = screenToWorld(screen, t);
-            expect(worldToScreen(world2, t).x).toBeCloseTo(screen.x, 9);
-            expect(worldToScreen(world2, t).y).toBeCloseTo(screen.y, 9);
-          });
-        }
-      }
-    }
-  }
-
-  it('mixed DPI: same world point lands at different device pixels per monitor', () => {
-    const camera: Camera = { panX: 0, panY: 0, zoom: 1 };
-    const world: Point = { x: 100, y: 100 };
-    // scale 1 → (100,100); scale 2 → (50,50); scale 1.5 → (~66.67, ~66.67)
-    expect(worldToScreen(world, { camera, scaleFactor: 1, physicalOffset: { x: 0, y: 0 } })).toEqual({ x: 100, y: 100 });
-    expect(worldToScreen(world, { camera, scaleFactor: 2, physicalOffset: { x: 0, y: 0 } })).toEqual({ x: 50, y: 50 });
-    const s15 = worldToScreen(world, { camera, scaleFactor: 1.5, physicalOffset: { x: 0, y: 0 } });
-    expect(s15.x).toBeCloseTo(66.6667, 4);
-    expect(s15.y).toBeCloseTo(66.6667, 4);
   });
 });
 
@@ -443,26 +361,6 @@ describe('monitorWorldOffset: distinct-seam bezel (stacked columns)', () => {
   it('default 3-arg call (no group) treats it as a single seam', () => {
     expect(monitorWorldOffset(mon(1920, 0), mon(0, 0), 50)).toEqual({ x: 1970, y: 0 });
     expect(monitorWorldOffset(mon(1920, 0), mon(0, 0), 0)).toEqual({ x: 1920, y: 0 });
-  });
-});
-
-describe('screenToWorld: direct (hand-computed inverse)', () => {
-  it('inverts the forward example exactly', () => {
-    const t: ScreenTransform = {
-      camera: { panX: 50, panY: 10, zoom: 2 },
-      scaleFactor: 2,
-      physicalOffset: { x: 1920, y: 0 },
-    };
-    expect(screenToWorld({ x: 1110, y: 90 }, t)).toEqual({ x: 200, y: 100 });
-  });
-
-  it('zoom=0 is invalid input → non-finite (callers must keep zoom > 0)', () => {
-    const t: ScreenTransform = {
-      camera: { panX: 0, panY: 0, zoom: 0 },
-      scaleFactor: 1,
-      physicalOffset: { x: 0, y: 0 },
-    };
-    expect(Number.isFinite(screenToWorld({ x: 5, y: 5 }, t).x)).toBe(false);
   });
 });
 
