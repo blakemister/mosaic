@@ -1,8 +1,8 @@
 # Spec: Mosaic — Multi-Monitor Infinite Canvas for Claude Code
 
 > Product name: **Mosaic** (package `mosaic`; `APP_NAME` in `src/shared/constants.ts`).
-> Status: **Implemented through M3 + T4.2.** Pending: T4.1 (native chrome polish), T4.3 (Windows
-> installer). Living document — reconciled to the code at each post-mortem; see `tasks/lessons.md`
+> Status: **Implemented through M3 + T4.1 + T4.2.** Pending: T4.3 (Windows installer). Living
+> document — reconciled to the code at each post-mortem; see `tasks/lessons.md`
 > for the gotchas log and the git log for fix rationale.
 
 ## Objective
@@ -178,7 +178,8 @@ src/
     canvas/CanvasView.tsx, useCamera.ts → world container, pan/zoom, cross-window drag
     terminal/TerminalPane.tsx, usePty.ts → xterm pane + PTY wiring
     launch/LaunchScreen.tsx → native launch/control screen (the control plane)
-    hud/CanvasPicker.tsx → per-monitor live canvas reassignment
+    shell/TitleBar.tsx, shell/AppBar.tsx → native window chrome: wordmark, live monitor strip, folded-in canvas picker
+    styles/theme.ts      → shared design tokens (palette, fonts, channel hues)
     store.ts             → Zustand store mirroring the Scene over IPC
   shared/
     geometry.ts          → PURE world↔screen (physical-px), physicalSpan, grouping, bezel (the crux)
@@ -298,7 +299,7 @@ All of the original open questions are settled by shipped code:
    (`main/persistence.ts`, `main/index.ts`.)
 3. **Control plane** — a **native launch/control screen** (`renderer/launch/LaunchScreen.tsx`):
    monitor floor-plan + per-monitor canvas assignment + "Enter the workspace" → the canvas. The
-   workspace wordmark reopens it; a per-monitor `CanvasPicker` HUD does live reassignment.
+   workspace wordmark reopens it; the shell AppBar's folded-in canvas picker does live reassignment.
 4. **First-run default** — all monitors share canvas `'main'` (`DEFAULT_CANVAS`, `ensureAssigned`).
 5. **Launch screen** — a **native React rebuild**, not the imported `Multi-Monitor.dc.html`.
    First-run-only behind `ALWAYS_SHOW_LAUNCH` (pure `shouldEnterWorkspace`, `shared/launch.ts`,

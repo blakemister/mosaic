@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { applyCanvasAction, createScene, viewForDisplay, type CanvasAction, type Scene } from '../../src/shared/canvas';
+import {
+  applyCanvasAction,
+  canvasIds,
+  createScene,
+  monitorStrip,
+  viewForDisplay,
+  type CanvasAction,
+  type Scene,
+} from '../../src/shared/canvas';
 
 const apply = (scene: Scene, ...actions: CanvasAction[]): Scene => ({
   ...scene,
@@ -57,5 +65,51 @@ describe('viewForDisplay', () => {
     // B keeps its real physical offset in the shared global frame (NOT reset to
     // zero), so moving it to its own canvas doesn't shift its view.
     expect(viewForDisplay(s, 'B')?.physicalOffset).toEqual({ x: 1970, y: 0 });
+  });
+});
+
+describe('canvasIds', () => {
+  it('lists every canvas with a camera or an assignment, de-duplicated', () => {
+    const s = apply(
+      baseScene(), // A, B both on 'main'
+      { type: 'assignMonitor', displayId: 'B', canvasId: 'work' },
+      { type: 'setCamera', canvasId: 'empty', camera: { panX: 0, panY: 0, zoom: 1 } },
+    );
+    expect(canvasIds(s.canvas).sort()).toEqual(['empty', 'main', 'work']);
+  });
+});
+
+describe('monitorStrip (the live monitor-count indicator)', () => {
+  it('lists every present display in order, marking THIS window the current one', () => {
+    const s = baseScene();
+    const strip = monitorStrip(s, 'B');
+    expect(strip.map((m) => m.id)).toEqual(['A', 'B']); // one slot per display
+    expect(strip.map((m) => m.isCurrent)).toEqual([false, true]); // 'B' is "you are here"
+  });
+
+  it('tags each slot with the channel index of the canvas it is patched to', () => {
+    // A on 'main' (channel 0), B reassigned to 'work' (channel 1).
+    const s = apply(baseScene(), { type: 'assignMonitor', displayId: 'B', canvasId: 'work' });
+    const order = canvasIds(s.canvas);
+    const strip = monitorStrip(s, 'A');
+    expect(strip.find((m) => m.id === 'A')?.channelIndex).toBe(order.indexOf('main'));
+    expect(strip.find((m) => m.id === 'B')?.channelIndex).toBe(order.indexOf('work'));
+    expect(order.indexOf('main')).not.toBe(order.indexOf('work')); // distinct channels → distinct hues
+  });
+
+  it('grows with the display set and leaves an unassigned monitor off (channel −1)', () => {
+    const s: Scene = {
+      ...baseScene(),
+      displays: [
+        { id: 'A', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
+        { id: 'B', bounds: { x: 1920, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
+        { id: 'C', bounds: { x: 3840, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 }, // hot-plugged, unassigned
+      ],
+    };
+    const strip = monitorStrip(s, 'A');
+    expect(strip).toHaveLength(3); // the count tracks the live display set
+    const c = strip.find((m) => m.id === 'C');
+    expect(c?.canvasId).toBeNull();
+    expect(c?.channelIndex).toBe(-1); // unassigned → neutral "off" hue
   });
 });

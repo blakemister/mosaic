@@ -1,15 +1,14 @@
 import { type CSSProperties, useMemo, useState } from 'react';
 import { layoutMonitors } from '@shared/geometry';
+import { canvasIds as canvasIdsOf } from '@shared/canvas';
 import { APP_NAME } from '@shared/constants';
 import { dispatchCanvas, useCanvasStore } from '../store';
+import { channelHue } from '../styles/theme';
 
 const MONO = '"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace';
 const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 const MAP_W = 760;
 const MAP_H = 380;
-
-/** Distinct hues so each canvas reads as a "channel" you patch monitors into. */
-const CANVAS_HUES = ['#3b82f6', '#2dd4bf', '#f59e0b', '#a78bfa', '#f472b6', '#34d399'];
 
 /**
  * The launch / control screen: a floor-plan of the user's real monitors at their
@@ -19,14 +18,10 @@ const CANVAS_HUES = ['#3b82f6', '#2dd4bf', '#f59e0b', '#a78bfa', '#f472b6', '#34
 export const LaunchScreen = ({ displayId }: { displayId: string }) => {
   const scene = useCanvasStore((s) => s.scene);
   const { displays } = scene;
-  const { assignments, cameras } = scene.canvas;
+  const { assignments } = scene.canvas;
 
-  const canvasIds = useMemo(
-    () => [...new Set<string>([...Object.keys(cameras), ...Object.values(assignments)])],
-    [cameras, assignments],
-  );
-  const hueOf = (canvasId: string | undefined): string =>
-    canvasId ? CANVAS_HUES[Math.max(0, canvasIds.indexOf(canvasId)) % CANVAS_HUES.length] : '#3a4150';
+  const canvasIds = useMemo(() => canvasIdsOf(scene.canvas), [scene.canvas]);
+  const hueOf = (canvasId: string | undefined): string => channelHue(canvasId ? canvasIds.indexOf(canvasId) : -1);
 
   const [selected, setSelected] = useState(displayId);
   const rects = useMemo(

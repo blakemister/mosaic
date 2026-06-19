@@ -175,3 +175,45 @@ export const viewForDisplay = (scene: Scene, displayId: string): DisplayView | n
     nodes: Object.values(scene.canvas.nodes).filter((n) => n.canvasId === canvasId),
   };
 };
+
+/**
+ * The canvases in stable order — every canvas that has a camera or a monitor
+ * patched to it, de-duplicated. A canvas's index here is its "channel number",
+ * which the launch floor-plan and the shell strip both turn into a color (see
+ * the renderer's `channelHue`), so one canvas reads as the same hue everywhere.
+ */
+export const canvasIds = (canvas: CanvasState): CanvasId[] => [
+  ...new Set<CanvasId>([...Object.keys(canvas.cameras), ...Object.values(canvas.assignments)]),
+];
+
+/** One physical monitor's slot in the live monitor strip. */
+export type MonitorSlot = {
+  /** The display's id. */
+  id: string;
+  /** The canvas it's patched to, or null if unassigned. */
+  canvasId: CanvasId | null;
+  /** Its channel index in {@link canvasIds} order (−1 if unassigned) → its hue. */
+  channelIndex: number;
+  /** True for the window asking — the "you are here" slot. */
+  isCurrent: boolean;
+};
+
+/**
+ * The live monitor strip for one window: every present display in arrangement
+ * order, each tagged with the canvas it's patched to (and that canvas's channel
+ * index), and whether it's THIS window's monitor. The strip's length is the live
+ * monitor count, so it grows/shrinks on hotplug. Pure — derived only from the
+ * broadcast scene, so the indicator updates whenever a new scene is pushed.
+ */
+export const monitorStrip = (scene: Scene, currentDisplayId: string): MonitorSlot[] => {
+  const order = canvasIds(scene.canvas);
+  return scene.displays.map((d) => {
+    const canvasId = scene.canvas.assignments[d.id] ?? null;
+    return {
+      id: d.id,
+      canvasId,
+      channelIndex: canvasId ? order.indexOf(canvasId) : -1,
+      isCurrent: d.id === currentDisplayId,
+    };
+  });
+};

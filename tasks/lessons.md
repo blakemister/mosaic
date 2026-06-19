@@ -91,6 +91,24 @@ originally counted every monitor to the left (stacked monitors share ONE vertica
 a per-boundary quantity in 2D, dedupe by boundary identity, not element count. Remove debug
 overlays once signed off; keep only a minimal read-only diagnostics seam.
 
+### 13. Native chrome must OVERLAY the canvas pointer-transparently — never inset OR block it
+**Symptom:** the T4.1 instrument bar silently removed the drag affordance from a node near the top
+of the world on a high-DPI monitor (fine at 100%).
+**Root cause:** the bar correctly OVERLAYS the full-bleed canvas (an inset breaks cross-DPI
+alignment, #3) but was a solid element with default pointer-events. A node at world y≈40 renders at
+CSS y = 40/scaleFactor (=32 at 125%, lower the higher up you go), so its draggable header lands UNDER
+the 36px bar and the bar ate the pointerdown. At scaleFactor 1 the header (CSS y 40) clears the bar,
+so the drag e2e (run at sf 1) and the boundingBox-only alignment test both passed — the bug lived
+only OFF the identity scale, the same cancellation surface as #1 and #3.
+**Fix:** the bar fill is `pointer-events: none`; only its control clusters opt back in
+(`pointer-events: auto`). The canvas (pan / double-click spawn / node drag) then works through the
+bar's empty space at every DPI; the high-DPI overlap is purely cosmetic.
+**Guardrail:** floating chrome over a pixel-aligned multi-monitor surface must be pointer-transparent
+except on its actual controls — never a solid slab, and never a draggable OS title bar (it would drag
+the pinned window off its monitor). Don't reason about "does the bar cover the content" at
+scaleFactor 1 only: world→CSS `/scaleFactor` means a fixed-CSS-px overlay covers MORE world at higher
+DPI. Pin it with a drag-through-overlay e2e at a non-1 scaleFactor (`dpi-alignment.spec.ts`).
+
 ---
 
 ## Multi-window / Electron

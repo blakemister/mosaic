@@ -1,0 +1,223 @@
+import { type CSSProperties, useMemo } from 'react';
+import { canvasIds, monitorStrip } from '@shared/canvas';
+import { dispatchCanvas, useCanvasStore } from '../store';
+import { BAR_H, channelHue, color, font, microLabel } from '../styles/theme';
+import { TitleBar } from './TitleBar';
+
+/**
+ * The shell instrument bar: a slim, fixed header that OVERLAYS the full-bleed
+ * canvas. It is never inset INTO the canvas — an inset would be a different
+ * physical size on each monitor and break cross-DPI seam alignment (lessons #3),
+ * so the world container keeps its true (0,0) corner and the bar simply floats
+ * above it.
+ *
+ * The bar fill is pointer-transparent (pointerEvents:'none'); only its control
+ * clusters opt back in (pointerEvents:'auto'). So the canvas underneath stays
+ * fully usable through the bar's empty space — pan, double-click-to-spawn, and
+ * dragging a node header that the bar visually overlaps (which happens to a
+ * top-of-world node on a high-DPI monitor, where CSS y = world_y ÷ scaleFactor).
+ * It is also a sibling of the canvas viewport, so events on its controls never
+ * reach the pan/zoom listeners bound to that viewport element.
+ *
+ * It carries this window's identity (the wordmark → setup), a LIVE monitor strip
+ * whose length is the monitor count (so it grows/shrinks on hotplug), and the
+ * canvas picker that patches THIS monitor to a channel without a restart.
+ */
+export const AppBar = ({ displayId }: { displayId: string }) => {
+  const scene = useCanvasStore((s) => s.scene);
+  const slots = useMemo(() => monitorStrip(scene, displayId), [scene, displayId]);
+  const order = useMemo(() => canvasIds(scene.canvas), [scene.canvas]);
+
+  const current = scene.canvas.assignments[displayId];
+  const index = slots.findIndex((s) => s.isCurrent);
+  const monitorNo = index < 0 ? '–' : index + 1;
+  const count = slots.length;
+
+  const assign = (canvasId: string): void => dispatchCanvas({ type: 'assignMonitor', displayId, canvasId });
+  const addCanvas = (): void => {
+    let i = order.length + 1;
+    let id = `canvas-${i}`;
+    while (order.includes(id)) id = `canvas-${++i}`;
+    assign(id);
+  };
+
+  return (
+    <header style={styles.bar}>
+      <style>{CSS}</style>
+
+      <TitleBar />
+      <span style={styles.divider} aria-hidden />
+
+      {/* Signature: the live monitor patch-strip — one tile per physical display
+          in arrangement order, tinted by the channel it's patched to, THIS
+          window's tile lit. Decorative (aria-hidden): the count/position it shows
+          is voiced once by the role=status readout beside it. */}
+      <div style={styles.strip} aria-hidden>
+        {slots.map((slot) => {
+          const hue = channelHue(slot.channelIndex);
+          return (
+            <span
+              key={slot.id}
+              title={slot.canvasId ? `monitor · ${slot.canvasId}` : 'monitor · unassigned'}
+              style={{
+                ...styles.pip,
+                borderColor: hue,
+                background: slot.isCurrent ? hue : 'transparent',
+                opacity: slot.isCurrent ? 1 : 0.45,
+                boxShadow: slot.isCurrent ? `0 0 8px ${hue}88` : 'none',
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* The live monitor-count indicator. role=status so a hotplug that changes
+          the count is announced politely (the strip's graphic can't be). */}
+      <span style={styles.readout} role="status">
+        <span style={{ ...microLabel, color: color.textDim }}>monitor</span>
+        <span style={styles.readoutValue}>
+          {monitorNo}
+          <span style={styles.readoutTotal}>&thinsp;/&thinsp;{count}</span>
+        </span>
+      </span>
+
+      <span style={styles.spacer} />
+
+      {/* Folded-in canvas picker: patch THIS monitor to a channel, live. */}
+      <span style={{ ...microLabel, color: color.textDim }}>canvas</span>
+      <div style={styles.pills}>
+        {order.map((id) => {
+          const active = id === current;
+          const hue = channelHue(order.indexOf(id));
+          return (
+            <button
+              key={id}
+              type="button"
+              className="mosaic-chip"
+              onClick={() => assign(id)}
+              aria-pressed={active}
+              style={{
+                ...styles.chip,
+                ...(active
+                  ? { background: hue, borderColor: hue, color: color.bg, fontWeight: 600 }
+                  : { borderColor: `${hue}55`, color: color.text }),
+              }}
+            >
+              {!active && <span aria-hidden style={{ ...styles.chipDot, background: hue }} />}
+              {id}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className="mosaic-chip"
+          onClick={addCanvas}
+          style={{ ...styles.chip, ...styles.chipNew }}
+          title="Move this monitor to a new canvas"
+        >
+          + new
+        </button>
+      </div>
+    </header>
+  );
+};
+
+const CSS = `
+.mosaic-brand, .mosaic-chip { transition: background .12s ease, border-color .12s ease, color .12s ease, opacity .12s ease; }
+.mosaic-brand:hover { background: rgba(255, 255, 255, 0.06); }
+.mosaic-chip:hover { border-color: rgba(255, 255, 255, 0.42); }
+.mosaic-brand:focus-visible, .mosaic-chip:focus-visible { outline: 2px solid ${color.accent}; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mosaic-brand, .mosaic-chip { transition: none; } }
+`;
+
+const styles: Record<string, CSSProperties> = {
+  bar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: BAR_H,
+    zIndex: 30,
+    // The fill is click-through; only the control clusters below opt back in, so
+    // the canvas (pan / spawn / node-drag) stays usable beneath the bar.
+    pointerEvents: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 11,
+    padding: '0 10px 0 8px',
+    margin: 0,
+    boxSizing: 'border-box',
+    background: color.barFill,
+    backdropFilter: 'blur(12px)',
+    WebkitBackdropFilter: 'blur(12px)',
+    borderBottom: `1px solid ${color.line}`,
+    fontFamily: font.mono,
+    color: color.text,
+    userSelect: 'none',
+  },
+  divider: {
+    width: 1,
+    height: 16,
+    background: color.line,
+  },
+  strip: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+    pointerEvents: 'auto', // keep per-pip tooltips hoverable
+  },
+  pip: {
+    width: 20,
+    height: 12,
+    borderRadius: 2.5,
+    border: '1px solid',
+    boxSizing: 'border-box',
+  },
+  readout: {
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  readoutValue: {
+    fontFamily: font.mono,
+    fontSize: 12.5,
+    fontWeight: 600,
+    color: color.text,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  readoutTotal: {
+    color: color.textDim,
+    fontWeight: 400,
+  },
+  spacer: { flex: 1 },
+  pills: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    pointerEvents: 'auto', // the interactive canvas picker
+  },
+  chip: {
+    appearance: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    border: '1px solid',
+    borderRadius: 7,
+    padding: '4px 10px',
+    fontSize: 11.5,
+    fontFamily: font.mono,
+    background: 'transparent',
+    cursor: 'pointer',
+    lineHeight: 1,
+  },
+  chipDot: {
+    width: 6,
+    height: 6,
+    borderRadius: '50%',
+  },
+  chipNew: {
+    borderStyle: 'dashed',
+    borderColor: color.line,
+    color: color.textDim,
+  },
+};

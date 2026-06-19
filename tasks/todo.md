@@ -172,12 +172,18 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ## M4 — Launch screen / polish (independent tasks)
 
-- [ ] **T4.1 — Native chrome & shell polish**
-  - Acceptance: title bar / traffic-light styling, live monitor-count indicator, consistent
-    theme — reads as a native app per the design.
-  - Verify: visual review against the design.
+- [x] **T4.1 — Native chrome & shell polish**
+  - Acceptance: a slim instrument header overlays each window — wordmark (→ setup), a LIVE monitor
+    patch-strip + count readout (updates on hotplug), and the folded-in canvas picker — on a shared
+    theme, reading as a polished native app. The frameless/pinned model gets a fixed bar (no
+    draggable OS chrome, no per-window buttons); the bar fill is pointer-transparent so it never
+    insets the canvas or blocks pan/spawn/drag (lessons #3, #13).
+  - Verify: `typecheck`/`lint`/`unit`/`build` green; e2e (incl. a 125%-monitor drag-through-bar
+    regression in `dpi-alignment.spec.ts`); per-monitor screenshots reviewed.
   - Files: `src/renderer/shell/TitleBar.tsx`, `src/renderer/shell/AppBar.tsx`,
-    `src/renderer/styles/*`.
+    `src/renderer/styles/theme.ts`; `main.tsx` renders the bar; pure `canvasIds`/`monitorStrip`
+    selectors in `shared/canvas.ts`; launch-screen hues unified; `hud/CanvasPicker.tsx` retired
+    (folded into AppBar).
 
 - [x] **T4.2 — Launch / control screen** *(native rebuild; first-run-only behind `ALWAYS_SHOW_LAUNCH`)*
   - Acceptance: a launch view shows detected monitors (floor-plan via `layoutMonitors`) and lets
@@ -193,15 +199,16 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Verify: install the artifact and run it on the 3-monitor rig.
   - Files: `electron-builder.yml`, `package.json` (build config). *(neither exists yet.)*
 
-> **CHECKPOINT D — ◐ IN PROGRESS:** T4.2 launch/control screen done; T4.1 (native chrome) and T4.3
-> (Windows installer) pending. T4.1's `shell/` files and T4.3's `electron-builder.yml` don't exist yet.
+> **CHECKPOINT D — ◐ IN PROGRESS:** T4.2 launch/control screen + T4.1 native chrome done; T4.3
+> (Windows installer) pending. T4.3's `electron-builder.yml` doesn't exist yet.
 
 ---
 
 ### Resolved decisions
 The SPEC's original Open Questions are all resolved by shipped code: name = **Mosaic**; persistence
 = fingerprint-keyed JSON `layout.json` in `userData` (T3.6); control plane = native launch/control
-screen (T4.2) + per-monitor `CanvasPicker` HUD (T3.4); first-run default = all monitors share
+screen (T4.2) + the shell AppBar's folded-in per-monitor canvas picker (T4.1, superseding the
+standalone T3.4 `CanvasPicker` HUD); first-run default = all monitors share
 canvas `'main'` (`DEFAULT_CANVAS`); launch screen = native React rebuild, not the imported HTML.
 
 ### PTY-model reconciliation (M1 ↔ M3)

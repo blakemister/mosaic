@@ -139,3 +139,32 @@ test('captures a screenshot of each monitor for visual inspection', async () => 
     await page.screenshot({ path: test.info().outputPath(`monitor-${id}.png`) });
   }
 });
+
+test('a node header under the shell bar on the 125% monitor stays grabbable', async () => {
+  // The shell bar overlays the canvas, and on the 125% monitor the seeded node
+  // renders at CSS y = 40/scaleFactor = 32, so its draggable header's top sits
+  // UNDER the 36px bar. The bar's fill is pointer-transparent, so a pointerdown
+  // there must still reach the header and start a drag — if the bar ever stole
+  // those events again, the affordance would silently vanish at high DPI.
+  const page = pages.get('M')!;
+  const nodeId = 'term-M';
+  const xOf = (): Promise<number> =>
+    page.evaluate((id) => (window as unknown as DiagWindow).__canvasState!().nodes[id]?.x ?? 0, nodeId);
+
+  const header = page.locator(`[data-node-id="${nodeId}"] > div`).first();
+  const box = await header.boundingBox();
+  if (!box) throw new Error('term-M header has no bounding box');
+  expect(box.y, 'header top must be under the 36px bar for this test to mean anything').toBeLessThan(36);
+
+  const before = await xOf();
+  // Grab near the header's right end (clear of the brand/strip on the left and the
+  // picker on the right) but only ~2px down — still beneath the bar.
+  const grabX = box.x + box.width - 40;
+  const grabY = box.y + 2;
+  await page.mouse.move(grabX, grabY);
+  await page.mouse.down();
+  await page.mouse.move(grabX + 120, grabY, { steps: 6 });
+  await page.mouse.up();
+
+  await expect.poll(xOf).toBeGreaterThan(before);
+});

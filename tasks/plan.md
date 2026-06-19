@@ -1,7 +1,7 @@
 # Implementation Plan: Mosaic — Multi-Monitor Infinite Canvas
 
 Derived from `SPEC.md`. **Implemented through M3 (incl. post-Checkpoint-C hardening T3.7 mixed-DPI /
-T3.8 cross-window drag) + T4.2**; M4 remainder (T4.1 native chrome, T4.3 installer) pending. Living record — see `tasks/todo.md` for per-task status, `tasks/lessons.md` for
+T3.8 cross-window drag) + T4.1 native chrome + T4.2**; M4 remainder (T4.3 installer) pending. Living record — see `tasks/todo.md` for per-task status, `tasks/lessons.md` for
 the gotchas log, and the git log for post-mortems.
 
 ### Coordinate model (as built) — supersedes the geometry stubs below
@@ -76,8 +76,8 @@ use its TUI (`daa2fac`, `d6a3ba0`).
 it; each runs an interactive terminal (`47156b1`).
 **Checkpoint C (after M3) — ✅ DONE:** spanning + persistence; success criteria 1, 4, 5, 6 met
 (`55c1648`, `45b3f69`, `f79c381`). Mixed-DPI + cross-window drag hardened post-C (`f0a926e`, `021abf6`).
-**Checkpoint D (after M4) — ◐ IN PROGRESS:** launch/control screen done (T4.2, `68ede97`/`9a16aca`);
-T4.1 native chrome + T4.3 installer pending.
+**Checkpoint D (after M4) — ◐ IN PROGRESS:** launch/control screen (T4.2, `68ede97`/`9a16aca`) +
+native chrome (T4.1) done; T4.3 installer pending.
 
 **Workflow note:** M1, M2, and T3.1 touch disjoint files and can fan out in parallel in the
 `/workflow`. M3 (after T3.1) and M4 are sequential. Recommended: do **M0 → M1 inline** to bank
