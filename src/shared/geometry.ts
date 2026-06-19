@@ -134,23 +134,27 @@ export type ContainerTransform = { translateX: number; translateY: number; scale
 /**
  * CSS transform for a window's world container, whose children are positioned at
  * world coordinates (left/top = world x/y). A child at world point W lands at
- * screen (CSS px) `W * scale + translate`. The window's `physicalOffset` (its
- * monitor's {@link monitorWorldOffset} within the canvas group, bezel included)
- * shifts the view so monitors of one canvas show contiguous regions; pass
- * `{ x: 0, y: 0 }` for a lone-monitor view.
+ * screen (CSS px) `(W − pan) · zoom − physicalOffset`.
+ *
+ * `physicalOffset` is the monitor's PHYSICAL position within the canvas group
+ * (its {@link monitorWorldOffset}, bezel included) and is subtracted in SCREEN
+ * space — NOT scaled by zoom — because a monitor sits at a fixed pixel offset on
+ * the desk no matter how the canvas is zoomed. That keeps the monitors of one
+ * canvas contiguous (one continuous surface) at every zoom level. Scaling the
+ * offset by zoom instead makes the monitors overlap (show duplicates) when
+ * zoomed out. Pass `{ x: 0, y: 0 }` for a lone-monitor view.
  *
  * No DPI division: CSS pixels are device-independent (DIP) — the same space as
- * Electron's display bounds — and the OS maps DIP→physical px per monitor. This
- * is the transform the renderer actually uses (cf. {@link worldToScreen}, the
- * DPI-explicit form from the SPEC).
+ * Electron's display bounds — so the offset is already in the right units (cf.
+ * {@link worldToScreen}, the DPI-explicit form from the SPEC).
  */
 export const worldContainerTransform = (
   camera: Camera,
   physicalOffset: Point = { x: 0, y: 0 },
 ): ContainerTransform => ({
   scale: camera.zoom,
-  translateX: -(camera.panX + physicalOffset.x) * camera.zoom,
-  translateY: -(camera.panY + physicalOffset.y) * camera.zoom,
+  translateX: -camera.panX * camera.zoom - physicalOffset.x,
+  translateY: -camera.panY * camera.zoom - physicalOffset.y,
 });
 
 /** Inverse of {@link worldContainerTransform}: a window screen point (CSS px) → world. */
@@ -159,8 +163,8 @@ export const screenToWorldPoint = (
   camera: Camera,
   physicalOffset: Point = { x: 0, y: 0 },
 ): Point => ({
-  x: screen.x / camera.zoom + camera.panX + physicalOffset.x,
-  y: screen.y / camera.zoom + camera.panY + physicalOffset.y,
+  x: (screen.x + physicalOffset.x) / camera.zoom + camera.panX,
+  y: (screen.y + physicalOffset.y) / camera.zoom + camera.panY,
 });
 
 // ───────────────────────────── canvas grouping ─────────────────────────────

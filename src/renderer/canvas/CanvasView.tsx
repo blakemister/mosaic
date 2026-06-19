@@ -33,7 +33,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   const physicalOffset = view?.physicalOffset ?? { x: 0, y: 0 };
   const nodes = view?.nodes ?? [];
 
-  useCamera(containerRef, canvasId, camera);
+  useCamera(containerRef, canvasId, camera, physicalOffset);
 
   const onDoubleClick = (e: ReactMouseEvent): void => {
     if (e.target !== e.currentTarget || !canvasId || !containerRef.current) return;
@@ -80,7 +80,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     background: '#0b0d12',
     backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)',
     backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
-    backgroundPosition: `${-(camera.panX + physicalOffset.x) * camera.zoom}px ${-(camera.panY + physicalOffset.y) * camera.zoom}px`,
+    backgroundPosition: `${-camera.panX * camera.zoom - physicalOffset.x}px ${-camera.panY * camera.zoom - physicalOffset.y}px`,
     cursor: 'grab',
   };
 

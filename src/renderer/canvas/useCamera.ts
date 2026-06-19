@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import type { Camera } from '@shared/geometry';
+import type { Camera, Point } from '@shared/geometry';
 import type { CanvasId } from '@shared/canvas';
 import { dispatchCanvas } from '../store';
 
@@ -17,10 +17,11 @@ export const useCamera = (
   containerRef: RefObject<HTMLDivElement | null>,
   canvasId: CanvasId | undefined,
   camera: Camera,
+  physicalOffset: Point,
 ): void => {
-  const stateRef = useRef({ canvasId, camera });
+  const stateRef = useRef({ canvasId, camera, physicalOffset });
   useEffect(() => {
-    stateRef.current = { canvasId, camera };
+    stateRef.current = { canvasId, camera, physicalOffset };
   });
 
   useEffect(() => {
@@ -58,16 +59,18 @@ export const useCamera = (
     };
 
     const onWheel = (e: WheelEvent): void => {
-      const { canvasId, camera } = stateRef.current;
+      const { canvasId, camera, physicalOffset } = stateRef.current;
       if (!canvasId) return;
       e.preventDefault();
       const rect = el.getBoundingClientRect();
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
       const zoom = clamp(camera.zoom * Math.exp(-e.deltaY * 0.0015), MIN_ZOOM, MAX_ZOOM);
-      // Keep the world point under the cursor fixed while zooming.
-      const panX = cx / camera.zoom + camera.panX - cx / zoom;
-      const panY = cy / camera.zoom + camera.panY - cy / zoom;
+      // Keep the world point under the cursor fixed while zooming. The cursor's
+      // world position factors in this monitor's fixed screen offset.
+      const factor = 1 / camera.zoom - 1 / zoom;
+      const panX = camera.panX + (cx + physicalOffset.x) * factor;
+      const panY = camera.panY + (cy + physicalOffset.y) * factor;
       dispatchCanvas({ type: 'setCamera', canvasId, camera: { panX, panY, zoom } });
     };
 

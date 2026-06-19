@@ -492,4 +492,23 @@ describe('worldContainerTransform / screenToWorldPoint (render transform)', () =
     expect(1920 * b.scale + b.translateX).toBe(-50); // A's right-edge world is 50px off-screen in B
     expect(1970 * b.scale + b.translateX).toBe(0); // B starts past the bezel gap
   });
+
+  it('keeps monitors contiguous when zoomed out (offset is fixed screen px, not scaled by zoom)', () => {
+    const camera = { panX: 0, panY: 0, zoom: 0.5 };
+    const a = worldContainerTransform(camera, { x: 0, y: 0 });
+    const b = worldContainerTransform(camera, { x: 1920, y: 0 });
+    // At zoom 0.5 monitor A (1920px wide) shows world [0, 3840]; B begins exactly where A ends.
+    const seam = 3840;
+    expect(seam * a.scale + a.translateX).toBe(1920); // right edge of A's viewport
+    expect(seam * b.scale + b.translateX).toBe(0); // left edge of B — contiguous, NOT overlapping
+  });
+
+  it('screenToWorldPoint inverts the offset transform at zoom != 1', () => {
+    const camera = { panX: 10, panY: 5, zoom: 0.5 };
+    const offset = { x: 1920, y: 0 };
+    const world = { x: 1000, y: 200 };
+    const t = worldContainerTransform(camera, offset);
+    const screen = { x: world.x * t.scale + t.translateX, y: world.y * t.scale + t.translateY };
+    expect(screenToWorldPoint(screen, camera, offset)).toEqual(world);
+  });
 });
