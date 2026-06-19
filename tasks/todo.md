@@ -87,7 +87,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ## geometry — Pure engine (TDD · parallelizable with M1/M2)
 
-- [ ] **T3.1 — geometry.ts + exhaustive unit tests (TDD)**
+- [x] **T3.1 — geometry.ts + exhaustive unit tests (TDD)**
   - Acceptance: pure, Electron-free functions for world↔screen transform, anchor selection,
     `monitorWorldOffset` (anchor-relative + bezel inset), and canvas grouping. Table-driven tests
     cover 1/2/3-monitor arrangements, mixed DPI, a monitor placed above, and live reassignment —
