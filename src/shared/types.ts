@@ -58,4 +58,18 @@ export type Unsubscribe = () => void;
 /** The typed surface the preload exposes on `window.mosaic`. */
 export type MosaicApi = {
   ping: () => Promise<'pong'>;
+  pty: {
+    /** Create a PTY; resolves once spawned, rejects if main fails to spawn it. */
+    spawn: (req: PtySpawnRequest) => Promise<void>;
+    /** Write user keystrokes to a PTY (fire-and-forget). */
+    input: (msg: PtyInput) => void;
+    /** Resize a PTY → SIGWINCH + reflow (fire-and-forget). */
+    resize: (msg: PtyResize) => void;
+    /** Kill a PTY because its pane closed (fire-and-forget). */
+    kill: (msg: PtyKill) => void;
+    /** Subscribe to PTY output; returns an unsubscribe. */
+    onData: (listener: (msg: PtyData) => void) => Unsubscribe;
+    /** Subscribe to PTY exit; returns an unsubscribe. */
+    onExit: (listener: (msg: PtyExit) => void) => Unsubscribe;
+  };
 };

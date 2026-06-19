@@ -35,7 +35,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Verify: `npm run typecheck` green.
   - Files: `src/shared/types.ts`.
 
-- [ ] **T1.2 — PtyManager + IPC handlers (main)**
+- [x] **T1.2 — PtyManager + IPC handlers (main)**
   - Acceptance: `node-pty` (ConPTY) spawns a shell; data is piped to the renderer; input and
     resize from renderer reach the PTY; pane close kills the process; errors propagate (no
     swallow). `node-pty` rebuilt against Electron's ABI.

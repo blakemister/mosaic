@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { IpcChannel } from '@shared/types';
+import { registerPtyIpc } from './ipc';
 
 /** Create the (single, for now) frameless renderer window. */
 const createWindow = (): BrowserWindow => {
@@ -39,11 +40,15 @@ const registerIpc = (): void => {
 
 void app.whenReady().then(() => {
   registerIpc();
+  const ptyManager = registerPtyIpc();
   createWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+
+  // Don't orphan shell children: kill every PTY before the process exits.
+  app.on('before-quit', () => ptyManager.killAll());
 });
 
 app.on('window-all-closed', () => {

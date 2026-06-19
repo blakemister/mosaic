@@ -1,15 +1,56 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createMosaicApi } from '../../src/preload/api';
-import { IpcChannel } from '../../src/shared/types';
+import { createMosaicApi, type IpcTransport } from '../../src/preload/api';
+import { IpcChannel, PtyChannel } from '../../src/shared/types';
+
+const mockTransport = () => {
+  const listeners = new Map<string, (...args: unknown[]) => void>();
+  const transport: IpcTransport = {
+    invoke: vi.fn().mockResolvedValue('pong'),
+    send: vi.fn(),
+    on: vi.fn((channel, listener) => {
+      listeners.set(channel, listener);
+      return () => listeners.delete(channel);
+    }),
+  };
+  return { transport, listeners };
+};
 
 describe('createMosaicApi', () => {
   it('routes ping() to the ping channel and returns the reply', async () => {
-    const invoke = vi.fn().mockResolvedValue('pong');
-    const api = createMosaicApi(invoke);
+    const { transport } = mockTransport();
+    const api = createMosaicApi(transport);
 
     const reply = await api.ping();
 
-    expect(invoke).toHaveBeenCalledWith(IpcChannel.Ping);
+    expect(transport.invoke).toHaveBeenCalledWith(IpcChannel.Ping);
     expect(reply).toBe('pong');
+  });
+
+  it('maps each pty command to its channel', () => {
+    const { transport } = mockTransport();
+    const api = createMosaicApi(transport);
+
+    void api.pty.spawn({ id: 'a', cols: 80, rows: 24 });
+    api.pty.input({ id: 'a', data: 'ls\r' });
+    api.pty.resize({ id: 'a', cols: 100, rows: 30 });
+    api.pty.kill({ id: 'a' });
+
+    expect(transport.invoke).toHaveBeenCalledWith(PtyChannel.Spawn, { id: 'a', cols: 80, rows: 24 });
+    expect(transport.send).toHaveBeenCalledWith(PtyChannel.Input, { id: 'a', data: 'ls\r' });
+    expect(transport.send).toHaveBeenCalledWith(PtyChannel.Resize, { id: 'a', cols: 100, rows: 30 });
+    expect(transport.send).toHaveBeenCalledWith(PtyChannel.Kill, { id: 'a' });
+  });
+
+  it('delivers pty data/exit events to subscribers and unsubscribes', () => {
+    const { transport, listeners } = mockTransport();
+    const api = createMosaicApi(transport);
+
+    const data = vi.fn();
+    const unsub = api.pty.onData(data);
+    listeners.get(PtyChannel.Data)?.({ id: 'a', data: 'hello' });
+    expect(data).toHaveBeenCalledWith({ id: 'a', data: 'hello' });
+
+    unsub();
+    expect(listeners.has(PtyChannel.Data)).toBe(false);
   });
 });

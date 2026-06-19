@@ -1,13 +1,25 @@
-import { IpcChannel } from '@shared/types';
-import type { MosaicApi } from '@shared/types';
-
-/** Minimal shape of `ipcRenderer.invoke`, injected so the wiring stays testable. */
-export type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>;
+import { IpcChannel, PtyChannel } from '@shared/types';
+import type { MosaicApi, PtyData, PtyExit, Unsubscribe } from '@shared/types';
 
 /**
- * Build the `window.mosaic` API from an `invoke` transport. Pure (no Electron
- * import) so the channel mapping can be unit-tested with a mock transport.
+ * The minimal IPC transport the API needs, injected so the channel wiring is
+ * pure and unit-testable with mocks (no Electron import here).
  */
-export const createMosaicApi = (invoke: Invoke): MosaicApi => ({
-  ping: () => invoke(IpcChannel.Ping) as Promise<'pong'>,
+export type IpcTransport = {
+  invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
+  send: (channel: string, ...args: unknown[]) => void;
+  on: (channel: string, listener: (...args: unknown[]) => void) => Unsubscribe;
+};
+
+/** Build the `window.mosaic` API from an IPC transport. */
+export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
+  ping: () => t.invoke(IpcChannel.Ping) as Promise<'pong'>,
+  pty: {
+    spawn: (req) => t.invoke(PtyChannel.Spawn, req) as Promise<void>,
+    input: (msg) => t.send(PtyChannel.Input, msg),
+    resize: (msg) => t.send(PtyChannel.Resize, msg),
+    kill: (msg) => t.send(PtyChannel.Kill, msg),
+    onData: (listener) => t.on(PtyChannel.Data, (...args) => listener(args[0] as PtyData)),
+    onExit: (listener) => t.on(PtyChannel.Exit, (...args) => listener(args[0] as PtyExit)),
+  },
 });
