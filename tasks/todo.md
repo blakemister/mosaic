@@ -116,7 +116,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/renderer/canvas/CanvasView.tsx`, `src/renderer/canvas/useCamera.ts`,
     `src/renderer/store.ts`.
 
-- [ ] **T3.4 — Monitor→canvas assignment HUD (renderer)**
+- [x] **T3.4 — Monitor→canvas assignment HUD (renderer)**
   - Acceptance: a per-monitor picker (the design's selector) reassigns a monitor's canvas live;
     WindowManager + renderers recompute group/anchor/offset and re-render immediately.
   - Verify: manual — reassign a monitor to another canvas; it switches without restart.

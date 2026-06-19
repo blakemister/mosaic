@@ -72,3 +72,16 @@ test('wheel zooms and a middle-button drag pans the shared camera', async () => 
   await page.mouse.up({ button: 'middle' });
   await expect.poll(() => panOf(canvasId)).not.toBe(startPan);
 });
+
+test('the canvas picker reassigns this monitor to a new canvas live', async () => {
+  const displayId = await page.evaluate(() => new URLSearchParams(location.search).get('displayId'));
+  expect(displayId).toBeTruthy();
+  const before = await readCanvas();
+  const beforeCanvas = before.assignments[displayId!];
+
+  await page.getByRole('button', { name: '+ new' }).click();
+
+  await expect
+    .poll(() => page.evaluate((d) => (window as unknown as CanvasWindow).__canvasState!().assignments[d], displayId!))
+    .not.toBe(beforeCanvas);
+});

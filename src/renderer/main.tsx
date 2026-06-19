@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { APP_NAME } from '@shared/constants';
 import { CanvasView } from './canvas/CanvasView';
+import { CanvasPicker } from './hud/CanvasPicker';
 import { connectCanvasStore, useCanvasStore } from './store';
 
 // Each window is pinned to one monitor; the main process passes that monitor's
@@ -31,6 +32,7 @@ const App = () => {
       </header>
       <main style={styles.body}>
         <CanvasView displayId={displayId ?? ''} />
+        {displayId && <CanvasPicker displayId={displayId} />}
       </main>
     </div>
   );
@@ -62,6 +64,7 @@ const styles: Record<string, CSSProperties> = {
   body: {
     flex: 1,
     minHeight: 0,
+    position: 'relative',
   },
 };
 
