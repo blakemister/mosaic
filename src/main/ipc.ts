@@ -38,4 +38,5 @@ export const registerPtyIpc = (): PtyManager => {
 export const registerCanvasIpc = (store: CanvasStore): void => {
   ipcMain.handle(CanvasChannel.GetState, () => store.scene);
   ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => store.dispatch(action));
+  ipcMain.on(CanvasChannel.SetEntered, (_event, entered: boolean) => store.setEntered(entered));
 };

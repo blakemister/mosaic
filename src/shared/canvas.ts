@@ -62,6 +62,8 @@ export type Scene = {
   canvas: CanvasState;
   displays: DisplayGeometry[];
   bezelPx: number;
+  /** False while the launch screen is showing; true once the user enters the workspace. */
+  entered: boolean;
 };
 
 /** An empty scene (no displays known yet). */
@@ -69,6 +71,7 @@ export const createScene = (): Scene => ({
   canvas: createCanvasState(),
   displays: [],
   bezelPx: DEFAULT_BEZEL_PX,
+  entered: false,
 });
 
 /** Actions the renderer dispatches to mutate the source-of-truth. */

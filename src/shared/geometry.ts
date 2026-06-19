@@ -122,6 +122,40 @@ export const screenToWorldPoint = (
   y: (screen.y + physicalOffset.y) / camera.zoom + camera.panY,
 });
 
+// ───────────────────────────── monitor map (launch) ────────────────────────
+
+/** A monitor's position within a preview box (CSS px), for the launch-screen map. */
+export type MappedRect = { id: string; left: number; top: number; width: number; height: number };
+
+/**
+ * Scale + centre a set of monitor bounds to fit inside a preview `box`,
+ * preserving their real relative layout and aspect — the launch screen's
+ * "floor plan of your desk". `pad` insets the box on every side.
+ */
+export const layoutMonitors = (
+  monitors: { id: string; bounds: Bounds }[],
+  box: { width: number; height: number },
+  pad = 16,
+): MappedRect[] => {
+  if (monitors.length === 0) return [];
+  const minX = Math.min(...monitors.map((m) => m.bounds.x));
+  const minY = Math.min(...monitors.map((m) => m.bounds.y));
+  const maxX = Math.max(...monitors.map((m) => m.bounds.x + m.bounds.width));
+  const maxY = Math.max(...monitors.map((m) => m.bounds.y + m.bounds.height));
+  const spanW = maxX - minX || 1;
+  const spanH = maxY - minY || 1;
+  const scale = Math.min((box.width - 2 * pad) / spanW, (box.height - 2 * pad) / spanH);
+  const offsetX = (box.width - spanW * scale) / 2;
+  const offsetY = (box.height - spanH * scale) / 2;
+  return monitors.map((m) => ({
+    id: m.id,
+    left: offsetX + (m.bounds.x - minX) * scale,
+    top: offsetY + (m.bounds.y - minY) * scale,
+    width: m.bounds.width * scale,
+    height: m.bounds.height * scale,
+  }));
+};
+
 // ───────────────────────────── canvas grouping ─────────────────────────────
 
 /** A display tagged with the canvas it's assigned to, plus its OS geometry. */

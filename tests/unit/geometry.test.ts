@@ -5,6 +5,7 @@ import {
   worldContainerTransform,
   screenToWorldPoint,
   groupByCanvas,
+  layoutMonitors,
 } from '../../src/shared/geometry';
 import type { Bounds, DisplayInput } from '../../src/shared/geometry';
 
@@ -408,5 +409,38 @@ describe('worldContainerTransform / screenToWorldPoint (render transform)', () =
     const t = worldContainerTransform(camera, offset);
     const screen = { x: world.x * t.scale + t.translateX, y: world.y * t.scale + t.translateY };
     expect(screenToWorldPoint(screen, camera, offset)).toEqual(world);
+  });
+});
+
+describe('layoutMonitors (launch-screen map)', () => {
+  it('returns nothing for no monitors', () => {
+    expect(layoutMonitors([], { width: 100, height: 100 })).toEqual([]);
+  });
+
+  it('fits and centres a single monitor in the padded box, preserving aspect', () => {
+    const [rect] = layoutMonitors(
+      [{ id: 'a', bounds: { x: 0, y: 0, width: 1920, height: 1080 } }],
+      { width: 640, height: 360 },
+      20,
+    );
+    const scale = Math.min((640 - 40) / 1920, (360 - 40) / 1080); // limited by the tighter axis
+    expect(rect?.width).toBeCloseTo(1920 * scale, 6);
+    expect(rect?.height).toBeCloseTo(1080 * scale, 6);
+    expect(rect?.left).toBeCloseTo((640 - 1920 * scale) / 2, 6); // centred
+  });
+
+  it('preserves the relative position of two side-by-side monitors', () => {
+    const rects = layoutMonitors(
+      [
+        { id: 'a', bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+        { id: 'b', bounds: { x: 1920, y: 0, width: 1920, height: 1080 } },
+      ],
+      { width: 800, height: 400 },
+      0,
+    );
+    const a = rects.find((r) => r.id === 'a');
+    const b = rects.find((r) => r.id === 'b');
+    expect(b?.left).toBeCloseTo((a?.left ?? 0) + (a?.width ?? 0), 6); // b sits immediately right of a
+    expect(a?.top).toBeCloseTo(b?.top ?? 0, 6); // same row
   });
 });

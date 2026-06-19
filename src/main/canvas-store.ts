@@ -13,16 +13,29 @@ export class CanvasStore {
   #canvas: CanvasState;
   #displays: DisplayGeometry[] = [];
   readonly #bezelPx: number;
+  #entered: boolean;
   #onChange: ((action: CanvasAction) => void) | null = null;
 
-  constructor(initial: CanvasState = createCanvasState(), bezelPx: number = DEFAULT_BEZEL_PX) {
+  constructor(
+    initial: CanvasState = createCanvasState(),
+    bezelPx: number = DEFAULT_BEZEL_PX,
+    entered = false,
+  ) {
     this.#canvas = initial;
     this.#bezelPx = bezelPx;
+    this.#entered = entered;
   }
 
-  /** The full scene pushed to renderers (logical canvas + physical displays + bezel). */
+  /** The full scene pushed to renderers (logical canvas + physical displays + bezel + phase). */
   get scene(): Scene {
-    return { canvas: this.#canvas, displays: this.#displays, bezelPx: this.#bezelPx };
+    return { canvas: this.#canvas, displays: this.#displays, bezelPx: this.#bezelPx, entered: this.#entered };
+  }
+
+  /** Switch the launch screen ↔ workspace for every window. */
+  setEntered(entered: boolean): void {
+    if (this.#entered === entered) return;
+    this.#entered = entered;
+    this.broadcast();
   }
 
   /** The logical canvas state — used by main to seed assignments/nodes. */

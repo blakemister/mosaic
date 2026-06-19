@@ -152,7 +152,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/renderer/shell/TitleBar.tsx`, `src/renderer/shell/AppBar.tsx`,
     `src/renderer/styles/*`.
 
-- [ ] **T4.2 — Launch / control screen**
+- [x] **T4.2 — Launch / control screen**
   - Acceptance: a launch view shows detected monitors and lets you assign canvases before
     entering, with an "Enter the workspace" transition — either wiring the imported
     `Multi-Monitor.dc.html` (needs the `claudeusercontent.com` bundle URL/HTML) or a native rebuild.

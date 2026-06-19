@@ -99,6 +99,8 @@ export const CanvasChannel = {
   Action: 'canvas:action',
   /** main → renderer (send): the new CanvasState after any change. */
   State: 'canvas:state',
+  /** renderer → main (send): switch the launch screen ↔ workspace for all windows. */
+  SetEntered: 'canvas:set-entered',
 } as const;
 
 export type CanvasChannelName = (typeof CanvasChannel)[keyof typeof CanvasChannel];
@@ -129,5 +131,7 @@ export type MosaicApi = {
     dispatch: (action: CanvasAction) => void;
     /** Subscribe to scene pushes; returns an unsubscribe. */
     onState: (listener: (scene: Scene) => void) => Unsubscribe;
+    /** Switch the launch screen ↔ workspace for all windows. */
+    setEntered: (entered: boolean) => void;
   };
 };

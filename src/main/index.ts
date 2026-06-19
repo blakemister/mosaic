@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { IpcChannel } from '@shared/types';
 import type { DisplaySet } from '@shared/types';
-import { DEFAULT_BEZEL_PX, type DisplayGeometry } from '@shared/canvas';
+import { createCanvasState, DEFAULT_BEZEL_PX, type DisplayGeometry } from '@shared/canvas';
 import { groupByCanvas } from '@shared/geometry';
 import { registerCanvasIpc, registerPtyIpc } from './ipc';
 import { CanvasStore } from './canvas-store';
@@ -77,10 +77,11 @@ void app.whenReady().then(() => {
 
   // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');
-  const canvasStore = new CanvasStore();
+  const saved = loadLayout(layoutPath);
+  // Returning users (a saved layout exists) skip the launch screen; first run shows it.
+  const canvasStore = new CanvasStore(createCanvasState(), DEFAULT_BEZEL_PX, saved !== null);
   const displayManager = new DisplayManager();
 
-  const saved = loadLayout(layoutPath);
   // Fingerprint→canvas map carried across sessions. Merged (not replaced) on save
   // so a monitor unplugged at save time keeps its mapping for the next replug.
   let persistedAssignments: Record<string, string> = saved?.assignmentsByFingerprint ?? {};

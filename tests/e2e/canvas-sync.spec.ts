@@ -22,6 +22,8 @@ test.beforeAll(async () => {
     args: [resolve(__dirname, '../../out/main/index.js'), `--user-data-dir=${userDataDir}`],
   });
   page = await app.firstWindow();
+  // First run opens on the launch screen — enter the workspace.
+  await page.getByRole('button', { name: /Enter the workspace/ }).click();
   await page.waitForFunction(() => typeof (window as unknown as CanvasWindow).__canvasState === 'function');
 });
 

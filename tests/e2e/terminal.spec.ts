@@ -23,6 +23,8 @@ test.beforeAll(async () => {
   page = await app.firstWindow();
   const displayId = await page.evaluate(() => new URLSearchParams(location.search).get('displayId'));
   nodeId = `term-${displayId}`;
+  // First run opens on the launch screen — enter the workspace.
+  await page.getByRole('button', { name: /Enter the workspace/ }).click();
   // Wait for this window's OWN (owner) terminal to mount and register its reader.
   await page.waitForFunction(
     (id) => typeof (window as unknown as TerminalWindow).__terminals?.[id] === 'function',
