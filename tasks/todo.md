@@ -52,7 +52,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/renderer/terminal/TerminalPane.tsx`, `src/renderer/terminal/usePty.ts`,
     `src/renderer/main.tsx`.
 
-- [ ] **T1.4 — Playwright-electron smoke (single window)**
+- [x] **T1.4 — Playwright-electron smoke (single window)**
   - Acceptance: an automated test launches the packaged app, spawns a pane, types a command, and
     asserts the echoed output appears.
   - Verify: `npm run test:e2e` green.
