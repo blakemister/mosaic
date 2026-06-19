@@ -79,8 +79,9 @@ Monitors are **viewports**; canvases are the **documents**. A live, reassignable
    - **Worked example** (must hold at *every* zoom; `scaleFactor = 1` here so `÷ scaleFactor` = 1):
      two 1920px monitors, A offset `{0,0}`, B offset `{1920,0}`, camera `{pan:0, zoom:0.5}`. World
      x=3840 lands at A's right edge (`3840·0.5 − 0 = 1920px`) AND B's left edge (`3840·0.5 − 1920
-     = 0px`) → contiguous. The WRONG form `−(pan+offset)·zoom` puts B's left edge at `−960px`,
-     duplicating terminals — the zoom-bug (lessons #1).
+     = 0px`) → contiguous. The WRONG form `−(pan+offset)·zoom` puts world x=3840 at B's left edge
+     at `+960px` (so B's screen-left, x=0, instead shows world x=1920 — the region A already shows,
+     duplicating terminals) — the zoom-bug (lessons #1).
 4. **Bezel default 0 (gapless):** `DEFAULT_BEZEL_PX = 0` (`shared/canvas.ts`) — a perfectly gapless
    plane: no hidden strip, no hop when a node crosses a seam. Raise it to model the physical frame
    gap between screens (NVIDIA-Surround style), hiding a strip "behind" the seam.
@@ -146,11 +147,11 @@ Monitors are **viewports**; canvases are the **documents**. A live, reassignable
 ```
 Install:    npm install
 Dev:        npm run dev          # electron-vite dev, HMR
-Typecheck:  npm run typecheck    # tsc --noEmit (all three processes)
-Lint:       npm run lint         # eslint . ; --fix to autofix
-Test:       npm test             # vitest run (unit: geometry, store)
+Typecheck:  npm run typecheck    # tsc --noEmit ×2: tsconfig.node.json (main+preload) + tsconfig.web.json (renderer)
+Lint:       npm run lint         # eslint . --ext .ts,.tsx
+Test:       npm test             # vitest run (unit suites)
 Test watch: npm run test:watch
-E2E:        npm run test:e2e     # playwright-electron smoke (launch, window-per-display)
+E2E:        npm run test:e2e     # electron-vite build && playwright test (terminal, canvas-sync, persistence, dpi-alignment)
 Build:      npm run build        # electron-vite build
 Package:    npm run package      # electron-builder → Windows installer
 ```
@@ -212,8 +213,9 @@ export const monitorWorldOffset = (
   bezelPx: number,
   group: readonly ScaledBounds[] = [monitor],
 ): { x: number; y: number } => ({
-  x: physicalSpan(anchor.x, monitor.x, xSpans, prefer) + bezelGapBefore(monitor, anchor, group, bezelPx),
-  y: physicalSpan(anchor.y, monitor.y, ySpans, prefer),
+  // pseudocode — xSpans/ySpans and the per-axis `prefer` range are derived from `group`; see geometry.ts
+  x: physicalSpan(anchor.x, monitor.x, xSpans, preferX) + bezelGapBefore(monitor, anchor, group, bezelPx),
+  y: physicalSpan(anchor.y, monitor.y, ySpans, preferY),
 });
 
 // main/pty-manager.ts — fail fast, never swallow. spawn is idempotent; never killed on unmount.

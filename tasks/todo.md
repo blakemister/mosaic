@@ -105,7 +105,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
     subscribes to its canvas slice; reducer logic unit-tested.
   - Verify: store reducer unit tests green; a state change pushed from main updates the renderer.
   - Files: `src/main/canvas-store.ts`, `src/renderer/store.ts`, `src/main/ipc.ts`,
-    `tests/unit/canvas-store.test.ts`.
+    `tests/unit/canvas-reducer.test.ts`.
 
 - [x] **T3.3 — Infinite canvas + pan/zoom (renderer)**
   - Acceptance: a world container is transformed by `css = ((world − pan)·zoom − physicalOffset) /
@@ -218,6 +218,13 @@ SPEC Success Criterion #3. ⚑ **Needs Blake's call** on the intended explicit-c
   add 3+ DPIs in L/T arrangements, diagonal-only adjacency, both-axis overlap.
 - [ ] **Surface `ALWAYS_SHOW_LAUNCH` in the UI** instead of a source flag; polish the "you are here"
   marker / canvas color patches on the launch screen.
+- [ ] **Code-hygiene: retire the owner/mirror remnants.** The owner/mirror PTY model was dropped
+  (`f79c381`) but stale comments/types survive and now mislead: `TerminalPane.tsx:21` says "closing
+  it kills the PTY" (the same file does NOT, lines 98-100); `CanvasView.tsx:22-24` says "the owner
+  window runs the live PTY, the rest mirror"; `canvas.ts`'s `ownerDisplayId` field + docstring are
+  vestigial (set for seed placement, read by no spawn gate); the `pty:kill` channel + `usePty.kill`
+  control + their "because its pane closed" comments are orphaned. Update the comments and decide
+  whether to remove `ownerDisplayId` / `pty:kill`. (Found by the doc-verification completeness critic.)
 - [x] **Diagnostic overlay removed** — the temporary per-window ruler/ticks/readout (`f0a926e`) was
   removed (`86ef702`) once mixed-DPI alignment was signed off; only the minimal read-only
   `window.__diag` seam is kept for the e2e.

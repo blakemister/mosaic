@@ -1,7 +1,7 @@
 # Implementation Plan: Mosaic — Multi-Monitor Infinite Canvas
 
-Derived from `SPEC.md`. **Implemented through M3 + T4.2**; M4 remainder (T4.1 native chrome, T4.3
-installer) pending. Living record — see `tasks/todo.md` for per-task status, `tasks/lessons.md` for
+Derived from `SPEC.md`. **Implemented through M3 (incl. post-Checkpoint-C hardening T3.7 mixed-DPI /
+T3.8 cross-window drag) + T4.2**; M4 remainder (T4.1 native chrome, T4.3 installer) pending. Living record — see `tasks/todo.md` for per-task status, `tasks/lessons.md` for
 the gotchas log, and the git log for post-mortems.
 
 ### Coordinate model (as built) — supersedes the geometry stubs below

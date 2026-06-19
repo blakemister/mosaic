@@ -8,6 +8,9 @@ guardrails are the point — read them before touching geometry, DPI, drag, or P
 > log over prose. The pre-implementation SPEC's DIP model, `offset = bounds − anchor`,
 > ~50px bezel, and imported-HTML launch screen are all superseded.
 
+Numbers are **stable IDs** (SPEC/plan/todo cross-reference them) — entries are grouped by
+subsystem, so the order is thematic, not sequential.
+
 ---
 
 ## Geometry & coordinates
@@ -123,7 +126,11 @@ push that arrived.
 **Guardrail:** tie a long-lived OS resource's lifecycle to the logical entity (the node), not a
 component mount. Make spawn idempotent (stable id) and reap centrally on quit. Don't run
 resource-owning components under StrictMode unless spawn is idempotent. Seed-from-fetch must lose
-to a live push. **Supersedes** T1.3 "closing the pane kills the PTY" + SPEC criterion #3 (needs Blake's call).
+to a live push. **Supersedes** T1.3's "closing the pane kills the PTY" and the PTY-lifecycle clause
+of SPEC criterion #3 (needs Blake's call). **Code hygiene left undone:** `TerminalPane.tsx` +
+`CanvasView.tsx` header comments and `canvas.ts`'s `ownerDisplayId` docstring still describe the
+retired owner/mirror + kill-on-close model, and the `pty:kill` channel / `usePty.kill` control are
+orphaned (no pane-close caller) — tracked in the todo follow-ups.
 
 ### 8. node-pty N-API ABI: no electron-rebuild needed; AttachConsole error is cosmetic
 **Symptom:** expected a native-rebuild step; saw `Error: AttachConsole failed`.
