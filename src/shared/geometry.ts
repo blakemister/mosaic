@@ -100,8 +100,8 @@ const physicalSpan = (
   const sorted = [...cuts].sort((a, b) => a - b);
   let phys = 0;
   for (let i = 0; i < sorted.length - 1; i += 1) {
-    const a = sorted[i] as number;
-    const b = sorted[i + 1] as number;
+    const a = sorted[i];
+    const b = sorted[i + 1];
     const mid = (a + b) / 2;
     const covers = spans.filter((s) => s.lo <= mid && mid < s.hi);
     // Prefer a cover lined up with the target on the other axis; else any cover.

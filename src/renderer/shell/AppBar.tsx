@@ -1,5 +1,5 @@
 import { type CSSProperties, useMemo } from 'react';
-import { canvasIds, monitorStrip } from '@shared/canvas';
+import { canvasIds, monitorStrip, nextCanvasId } from '@shared/canvas';
 import { dispatchCanvas, useCanvasStore } from '../store';
 import { BAR_H, channelHue, color, font, microLabel } from '../styles/theme';
 import { TitleBar } from './TitleBar';
@@ -34,12 +34,7 @@ export const AppBar = ({ displayId }: { displayId: string }) => {
   const count = slots.length;
 
   const assign = (canvasId: string): void => dispatchCanvas({ type: 'assignMonitor', displayId, canvasId });
-  const addCanvas = (): void => {
-    let i = order.length + 1;
-    let id = `canvas-${i}`;
-    while (order.includes(id)) id = `canvas-${++i}`;
-    assign(id);
-  };
+  const addCanvas = (): void => assign(nextCanvasId(order));
 
   return (
     <header style={styles.bar}>

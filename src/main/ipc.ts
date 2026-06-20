@@ -23,10 +23,9 @@ export const registerPtyIpc = (): PtyManager => {
     onExit: (msg) => broadcast(PtyChannel.Exit, msg),
   });
 
-  // invoke → spawn surfaces failures back to the renderer (the promise rejects).
-  ipcMain.handle(PtyChannel.Spawn, (_event, req: PtySpawnRequest) => {
-    manager.spawn(req);
-  });
+  // invoke → the handler's promise is tied to spawn's result, so a synchronous
+  // node-pty spawn failure rejects the renderer's invoke (shown in the pane).
+  ipcMain.handle(PtyChannel.Spawn, (_event, req: PtySpawnRequest) => manager.spawn(req));
   ipcMain.on(PtyChannel.Input, (_event, msg: PtyInput) => manager.write(msg.id, msg.data));
   ipcMain.on(PtyChannel.Resize, (_event, msg: PtyResize) => manager.resize(msg.id, msg.cols, msg.rows));
 

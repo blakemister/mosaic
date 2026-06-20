@@ -1,12 +1,10 @@
 import { type CSSProperties, useMemo, useState } from 'react';
 import { layoutMonitors } from '@shared/geometry';
-import { canvasIds as canvasIdsOf } from '@shared/canvas';
+import { canvasIds as canvasIdsOf, nextCanvasId } from '@shared/canvas';
 import { APP_NAME } from '@shared/constants';
 import { dispatchCanvas, useCanvasStore } from '../store';
-import { channelHue } from '../styles/theme';
+import { channelHue, color, font } from '../styles/theme';
 
-const MONO = '"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace';
-const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 const MAP_W = 760;
 const MAP_H = 380;
 
@@ -30,12 +28,7 @@ export const LaunchScreen = ({ displayId }: { displayId: string }) => {
   );
 
   const assign = (canvasId: string): void => dispatchCanvas({ type: 'assignMonitor', displayId: selected, canvasId });
-  const addCanvas = (): void => {
-    let i = canvasIds.length + 1;
-    let id = `canvas-${i}`;
-    while (canvasIds.includes(id)) id = `canvas-${++i}`;
-    assign(id);
-  };
+  const addCanvas = (): void => assign(nextCanvasId(canvasIds));
 
   const selectedCanvas = assignments[selected];
 
@@ -62,6 +55,7 @@ export const LaunchScreen = ({ displayId }: { displayId: string }) => {
                 key={r.id}
                 type="button"
                 className="mosaic-monitor"
+                aria-pressed={isSelected}
                 onClick={() => setSelected(r.id)}
                 style={{
                   ...styles.monitor,
@@ -94,8 +88,9 @@ export const LaunchScreen = ({ displayId }: { displayId: string }) => {
                 key={id}
                 type="button"
                 className="mosaic-pill"
+                aria-pressed={active}
                 onClick={() => assign(id)}
-                style={active ? { ...styles.pill, background: hue, borderColor: hue, color: '#0b0d12' } : styles.pill}
+                style={active ? { ...styles.pill, background: hue, borderColor: hue, color: color.bg } : styles.pill}
               >
                 {id}
               </button>
@@ -124,7 +119,7 @@ const CSS = `
 .mosaic-enter { transition: background .15s ease, transform .08s ease, box-shadow .15s ease; }
 .mosaic-enter:hover { background: #2563eb; box-shadow: 0 10px 36px rgba(37,99,235,.45); }
 .mosaic-enter:active { transform: translateY(1px); }
-button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 3px; }
+button:focus-visible { outline: 2px solid ${color.accent}; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .mosaic-col, .mosaic-monitor, .mosaic-enter { animation: none; transition: none; } }
 `;
 
@@ -134,13 +129,13 @@ const styles: Record<string, CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    background: 'radial-gradient(130% 130% at 50% -10%, #161a23 0%, #0b0d12 55%)',
-    color: '#e6e9ef',
-    fontFamily: MONO,
+    background: `radial-gradient(130% 130% at 50% -10%, #161a23 0%, ${color.bg} 55%)`,
+    color: color.text,
+    fontFamily: font.mono,
   },
   col: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: 24 },
   eyebrow: { fontSize: 11, letterSpacing: '0.32em', textTransform: 'uppercase', opacity: 0.45 },
-  brand: { fontFamily: SANS, fontSize: 56, fontWeight: 700, letterSpacing: '-0.04em', margin: 0, lineHeight: 1 },
+  brand: { fontFamily: font.sans, fontSize: 56, fontWeight: 700, letterSpacing: '-0.04em', margin: 0, lineHeight: 1 },
   lede: { fontSize: 12.5, opacity: 0.55, margin: '0 0 6px', maxWidth: 560, textAlign: 'center', lineHeight: 1.5 },
   stage: {
     position: 'relative',
@@ -162,10 +157,10 @@ const styles: Record<string, CSSProperties> = {
     padding: '8px 10px',
     borderRadius: 8,
     border: '1px solid rgba(255,255,255,0.14)',
-    color: '#e6e9ef',
+    color: color.text,
     cursor: 'pointer',
     overflow: 'hidden',
-    fontFamily: MONO,
+    fontFamily: font.mono,
   },
   monRes: { fontSize: 10, opacity: 0.5, letterSpacing: '0.02em' },
   monCanvas: { fontSize: 11, fontWeight: 600 },
@@ -178,8 +173,8 @@ const styles: Record<string, CSSProperties> = {
     borderRadius: 8,
     padding: '6px 12px',
     fontSize: 12,
-    fontFamily: MONO,
-    color: '#e6e9ef',
+    fontFamily: font.mono,
+    color: color.text,
     background: 'transparent',
     cursor: 'pointer',
   },
@@ -191,9 +186,9 @@ const styles: Record<string, CSSProperties> = {
     padding: '12px 22px',
     fontSize: 14,
     fontWeight: 600,
-    fontFamily: SANS,
+    fontFamily: font.sans,
     color: '#fff',
-    background: '#3b82f6',
+    background: color.accent,
     cursor: 'pointer',
   },
 };

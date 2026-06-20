@@ -184,6 +184,19 @@ export const canvasIds = (canvas: CanvasState): CanvasId[] => [
   ...new Set<CanvasId>([...Object.keys(canvas.cameras), ...Object.values(canvas.assignments)]),
 ];
 
+/**
+ * The next free `canvas-N` id given the ids already in use — the smallest N (from
+ * 1) whose id isn't taken. Shared by the launch screen and the shell picker so
+ * "patch a monitor to a fresh canvas" derives the same id in both, skipping no
+ * lower free number even when a non-`canvas-N` id (e.g. the default 'main') exists.
+ */
+export const nextCanvasId = (ids: readonly CanvasId[]): CanvasId => {
+  const taken = new Set(ids);
+  let i = 1;
+  while (taken.has(`canvas-${i}`)) i += 1;
+  return `canvas-${i}`;
+};
+
 /** One physical monitor's slot in the live monitor strip. */
 export type MonitorSlot = {
   /** The display's id. */
