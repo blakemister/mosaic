@@ -166,9 +166,9 @@ const styles: Record<string, CSSProperties> = {
   pip: {
     // A small glass capsule (F1): the blur/sheen reads behind a transparent
     // (inactive) pip; the per-channel hue fill (set in JSX) wins for the active
-    // one. The pip's own border/radius override the primitive's top hairline so
-    // the existing outline affordance is preserved.
-    ...glassPanel({ radius: 2.5 }),
+    // one. The pip's own border/radius below override the primitive's top hairline
+    // so the existing outline affordance is preserved.
+    ...glassPanel(),
     width: 20,
     height: 12,
     borderRadius: 2.5,
@@ -207,7 +207,7 @@ const styles: Record<string, CSSProperties> = {
     // active branch (JSX) fills it with the channel hue, keeping the filled vs
     // outlined affordance. `border`/`borderRadius` below override the glass top
     // hairline so the existing 1px outline is preserved.
-    ...glassPanel({ radius: 7 }),
+    ...glassPanel(),
     border: '1px solid',
     borderRadius: 7,
     padding: '4px 10px',

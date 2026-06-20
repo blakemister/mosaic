@@ -74,10 +74,11 @@ export const glassPanel = (opts: GlassOpts = {}): CSSProperties => {
     // Fallback: no backdrop-filter — the opaque-enough fill carries legibility.
     return base;
   }
+  const filter = glassFilter();
   return {
     ...base,
-    backdropFilter: glassFilter(),
-    WebkitBackdropFilter: glassFilter(),
+    backdropFilter: filter,
+    WebkitBackdropFilter: filter,
   };
 };
 
