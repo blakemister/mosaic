@@ -47,6 +47,12 @@ export const pickAnchor = (monitors: Bounds[]): Bounds => {
  * than the anchor. We count DISTINCT seam columns between the anchor and this
  * monitor — monitors stacked in the same x-column share one seam, so a 2×2 wall
  * or a stacked side column never double-counts a bezel.
+ *
+ * A candidate column only counts if it shares this monitor's ROW (vertical
+ * overlap), mirroring physicalSpan's perpendicular tie-break — so a monitor in a
+ * different row between the anchor and the target doesn't add a bezel for a seam
+ * the target doesn't actually sit behind. On rectangular layouts (every column
+ * spans every row) this is identical; it only differs on irregular ones.
  */
 const bezelGapBefore = (
   monitor: Bounds,
@@ -56,7 +62,15 @@ const bezelGapBefore = (
 ): number => {
   if (bezelPx === 0 || monitor.x <= anchor.x) return 0;
   const seamColumns = new Set(
-    monitors.filter((m) => m.x > anchor.x && m.x <= monitor.x).map((m) => m.x),
+    monitors
+      .filter(
+        (m) =>
+          m.x > anchor.x &&
+          m.x <= monitor.x &&
+          m.y < monitor.y + monitor.height &&
+          monitor.y < m.y + m.height,
+      )
+      .map((m) => m.x),
   );
   return seamColumns.size * bezelPx;
 };

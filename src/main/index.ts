@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { IpcChannel } from '@shared/types';
+import { CanvasChannel, IpcChannel } from '@shared/types';
 import type { DisplaySet } from '@shared/types';
-import { createCanvasState, DEFAULT_BEZEL_PX, type DisplayGeometry } from '@shared/canvas';
+import { createCanvasState, DEFAULT_BEZEL_PX, type DisplayGeometry, type Scene } from '@shared/canvas';
 import { groupByCanvas } from '@shared/geometry';
 import { shouldEnterWorkspace } from '@shared/launch';
 import { registerCanvasIpc, registerPtyIpc } from './ipc';
@@ -40,6 +40,11 @@ const toGeometry = (set: DisplaySet): DisplayGeometry[] =>
  * offset so it lands ON its own monitor (not off-screen behind a physical offset).
  */
 const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
+  // Skip the offset computation (which integrates over ALL monitors) entirely
+  // when every monitor already has its node — the common metrics-changed case.
+  const pending = set.displays.filter((d) => !store.state.nodes[`term-${d.id}`]);
+  if (pending.length === 0) return;
+
   const inputs = set.displays.map((d) => ({
     id: d.id,
     canvasId: store.state.assignments[d.id] ?? DEFAULT_CANVAS,
@@ -51,9 +56,8 @@ const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
     for (const monitor of group.monitors) offsets.set(monitor.id, monitor.worldOffset);
   }
 
-  for (const display of set.displays) {
+  for (const display of pending) {
     const id = `term-${display.id}`;
-    if (store.state.nodes[id]) continue;
     const canvasId = store.state.assignments[display.id] ?? DEFAULT_CANVAS;
     const offset = offsets.get(display.id) ?? { x: 0, y: 0 };
     store.dispatch({
@@ -78,10 +82,19 @@ void app.whenReady().then(() => {
   // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');
   const saved = loadLayout(layoutPath);
+  // The renderer push: fan the full scene out to every live window. A node
+  // straddling a seam must reach both windows, so the simplest correct thing is
+  // to send to all; each renderer mirrors it.
+  const broadcastScene = (scene: Scene): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(CanvasChannel.State, scene);
+    }
+  };
   // First run shows the launch/control screen; returning users (a saved layout
   // exists) open straight into their workspace. The wordmark reopens it on
   // demand. Flip ALWAYS_SHOW_LAUNCH in @shared/launch to force it every launch.
   const canvasStore = new CanvasStore(
+    broadcastScene,
     createCanvasState(),
     DEFAULT_BEZEL_PX,
     shouldEnterWorkspace(saved !== null),
@@ -104,14 +117,17 @@ void app.whenReady().then(() => {
 
   // Startup restore: assignments first, then cameras (a separate loop, so the
   // default camera assignMonitor seeds is overwritten by the restored one).
-  restoreSavedAssignments(displayManager.displaySet);
-  for (const [canvasId, camera] of Object.entries(saved?.cameras ?? {})) {
-    canvasStore.dispatch({ type: 'setCamera', canvasId, camera });
-  }
-
-  ensureAssigned(canvasStore, displayManager.displaySet);
-  seedNodes(canvasStore, displayManager.displaySet);
-  canvasStore.setDisplays(toGeometry(displayManager.displaySet));
+  // Coalesced into one push (no windows exist yet, but it keeps the path uniform
+  // with hotplug and the scene consistent if a window opens mid-restore).
+  canvasStore.batch(() => {
+    restoreSavedAssignments(displayManager.displaySet);
+    for (const [canvasId, camera] of Object.entries(saved?.cameras ?? {})) {
+      canvasStore.dispatch({ type: 'setCamera', canvasId, camera });
+    }
+    ensureAssigned(canvasStore, displayManager.displaySet);
+    seedNodes(canvasStore, displayManager.displaySet);
+    canvasStore.setDisplays(toGeometry(displayManager.displaySet));
+  });
   registerCanvasIpc(canvasStore);
 
   // Persist layout. Assignments are low-frequency + important → saved immediately;
@@ -147,10 +163,14 @@ void app.whenReady().then(() => {
   // Keep assignments complete as monitors come and go; a replugged monitor
   // reclaims its saved canvas before the default fills any gaps.
   displayManager.onChange((set) => {
-    restoreSavedAssignments(set);
-    ensureAssigned(canvasStore, set);
-    seedNodes(canvasStore, set);
-    canvasStore.setDisplays(toGeometry(set));
+    // Coalesce the restore→ensure→seed→setDisplays burst into a single push so a
+    // hotplug doesn't fan out ~2N+1 transiently-inconsistent snapshots per window.
+    canvasStore.batch(() => {
+      restoreSavedAssignments(set);
+      ensureAssigned(canvasStore, set);
+      seedNodes(canvasStore, set);
+      canvasStore.setDisplays(toGeometry(set));
+    });
   });
 
   app.on('activate', () => {
