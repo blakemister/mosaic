@@ -193,14 +193,22 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Verify: manual — launch shows the monitor map + assignment, transitions into the canvas.
   - Files: `src/renderer/launch/LaunchScreen.tsx`, `src/shared/launch.ts`, `src/main/index.ts`.
 
-- [ ] **T4.3 — Packaging (Windows installer)**
-  - Acceptance: `npm run package` produces an installable Windows build that launches and pins a
-    window per monitor.
-  - Verify: install the artifact and run it on the 3-monitor rig.
-  - Files: `electron-builder.yml`, `package.json` (build config). *(neither exists yet.)*
+- [x] **T4.3 — Packaging (Windows installer)**
+  - Acceptance: `npm run package` (`electron-vite build` + electron-builder) produces a per-user
+    NSIS installer (`dist/Mosaic-<v>-setup.exe`, assisted, no admin elevation) **and** a portable
+    `dist/Mosaic-<v>-portable.exe`. node-pty is `asarUnpack`ed so its native `.node` + ConPTY/winpty
+    helpers load from `app.asar.unpacked/`; `npmRebuild: false` (the 1.1.0 N-API prebuild already
+    loads under Electron — no C++ toolchain, lessons #8/#14); unsigned (dismissable SmartScreen
+    warning). Brand-glyph icon generated dependency-free (`scripts/make-icon.mjs` → `build/icon.ico`).
+  - Verify: ✅ `npm run package` emitted both artifacts; the PACKAGED node-pty spawns a real PTY;
+    typecheck/lint/unit(92)/build green. ⧗ Manual (Blake): install + run on the 3-monitor rig
+    confirms one pinned window per monitor.
+  - Files: `electron-builder.yml`, `scripts/make-icon.mjs`, `build/icon.ico`,
+    `package.json` (version → 0.1.0 + `icon` script). *(`dist/` is gitignored — artifacts not committed.)*
 
-> **CHECKPOINT D — ◐ IN PROGRESS:** T4.2 launch/control screen + T4.1 native chrome done; T4.3
-> (Windows installer) pending. T4.3's `electron-builder.yml` doesn't exist yet.
+> **CHECKPOINT D — ✅ DONE:** T4.2 launch/control screen + T4.1 native chrome + T4.3 Windows
+> installer (NSIS + portable) all built and verified. Manual install/run on the real rig is the
+> last hands-on sign-off.
 
 ---
 

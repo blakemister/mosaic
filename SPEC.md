@@ -1,9 +1,9 @@
 # Spec: Mosaic — Multi-Monitor Infinite Canvas for Claude Code
 
 > Product name: **Mosaic** (package `mosaic`; `APP_NAME` in `src/shared/constants.ts`).
-> Status: **Implemented through M3 + T4.1 + T4.2.** Pending: T4.3 (Windows installer). Living
-> document — reconciled to the code at each post-mortem; see `tasks/lessons.md`
-> for the gotchas log and the git log for fix rationale.
+> Status: **Implemented through M4** — M3 + T4.1 native chrome + T4.2 launch screen + T4.3 Windows
+> installer (NSIS + portable). Living document — reconciled to the code at each post-mortem; see
+> `tasks/lessons.md` for the gotchas log and the git log for fix rationale.
 
 ## Objective
 

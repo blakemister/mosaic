@@ -160,6 +160,23 @@ system-Node (modules=137) and Electron 42 (modules=146) ABIs; no `@electron/rebu
 **Guardrail:** before adding electron-rebuild, check for N-API prebuilds and empirically round-
 trip under BOTH ABIs. Don't chase the cosmetic AttachConsole error. (memory: `node-pty-electron-abi`)
 
+### 14. Packaging a native module: unpack it from the asar + skip the rebuild
+**Symptom (avoided):** a `.node` binary can't be `dlopen`'d from inside `app.asar`, so a packaged
+build would fail to load node-pty at runtime; separately, electron-builder's default `npmRebuild`
+would demand a C++ toolchain to rebuild it.
+**Fix:** `electron-builder.yml` (T4.3) — `asarUnpack: '**/node_modules/node-pty/**'` lands the
+prebuilt `.node` + ConPTY/winpty helpers on disk in `app.asar.unpacked/`; `npmRebuild: false`
+because the 1.1.0 N-API prebuild already loads under Electron (#8 — no rebuild, no toolchain).
+Targets: NSIS (assisted, per-user, no admin) + portable, unsigned (no cert → dismissable
+SmartScreen warning, fine for a personal tool). Icon generated dependency-free from the brand
+glyph (`scripts/make-icon.mjs` writes PNG-compressed entries into `build/icon.ico` using only
+Node's `zlib`).
+**Guardrail:** any native (`.node`) dependency MUST be `asarUnpack`ed; verify by `require`-ing the
+PACKAGED module path (`app.asar.unpacked/...`) and spawning once — don't trust that dev works. If a
+native dep ships ABI-stable N-API prebuilds, set `npmRebuild: false` to avoid needing a build
+toolchain on the packaging box. `dist/` is gitignored — commit the config + icon, never the
+artifacts. (memory: `node-pty-electron-abi`)
+
 ---
 
 ## State & persistence

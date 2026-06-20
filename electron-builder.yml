@@ -1,0 +1,53 @@
+appId: dev.blake.mosaic
+productName: Mosaic
+copyright: © 2026 Blake
+
+directories:
+  buildResources: build
+  output: dist
+
+# Default file glob is everything; pare it back to the built app (`out/`),
+# package.json, the icon, and production node_modules. node-pty is the only
+# runtime node_modules dep (the rest are bundled into out/renderer by Vite).
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!tests/*'
+  - '!tasks/*'
+  - '!test-results/*'
+  - '!playwright-report/*'
+  - '!scripts/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!playwright.config.{js,ts,mjs,cjs}'
+  - '!vitest.config.{js,ts,mjs,cjs}'
+  - '!.eslintrc.cjs'
+  - '!{tsconfig.json,tsconfig.base.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{SPEC.md,.gitattributes}'
+
+# node-pty is a native module: keep its prebuilt .node binary plus the bundled
+# ConPTY/winpty helpers on disk, outside the asar, so they can be loaded at runtime.
+asarUnpack:
+  - '**/node_modules/node-pty/**'
+
+# node-pty 1.1.0 ships ABI-stable N-API prebuilds that already load under Electron
+# (proven in `npm run dev`), so skip the native rebuild — no C++ toolchain needed.
+npmRebuild: false
+
+win:
+  target:
+    - nsis
+    - portable
+  icon: build/icon.ico
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+# Assisted, per-user install — no admin elevation, lets you pick the location.
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  shortcutName: Mosaic
+  artifactName: ${productName}-${version}-setup.${ext}
+
+portable:
+  artifactName: ${productName}-${version}-portable.${ext}
