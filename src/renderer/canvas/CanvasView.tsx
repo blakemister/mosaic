@@ -20,9 +20,9 @@ const HEADER_H = 26;
  * The infinite-canvas view for one window. Renders the world container at the
  * shared camera plus this monitor's physical offset, so monitors on one canvas
  * show contiguous regions across the bezel (T3.5 spanning). Every node of the
- * canvas is rendered in every window; the owner window runs the live PTY, the
- * rest mirror its output. Drag a node's header to move it (across the seam);
- * double-click empty canvas to spawn a terminal.
+ * canvas is rendered in every window; the first window to mount a node spawns
+ * its PTY (idempotent by id) and output fans out to all windows. Drag a node's
+ * header to move it (across the seam); double-click empty canvas to spawn a terminal.
  */
 export const CanvasView = ({ displayId }: { displayId: string }) => {
   const scene = useCanvasStore((s) => s.scene);
@@ -60,7 +60,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     const id = crypto.randomUUID();
     dispatchCanvas({
       type: 'addNode',
-      node: { id, canvasId, ownerDisplayId: displayId, x: world.x, y: world.y, width: NODE_W, height: NODE_H, ptyId: id },
+      node: { id, canvasId, x: world.x, y: world.y, width: NODE_W, height: NODE_H, ptyId: id },
     });
   };
 

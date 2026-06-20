@@ -19,7 +19,6 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
     spawn: (req) => t.invoke(PtyChannel.Spawn, req) as Promise<void>,
     input: (msg) => t.send(PtyChannel.Input, msg),
     resize: (msg) => t.send(PtyChannel.Resize, msg),
-    kill: (msg) => t.send(PtyChannel.Kill, msg),
     onData: (listener) => t.on(PtyChannel.Data, (...args) => listener(args[0] as PtyData)),
     onExit: (listener) => t.on(PtyChannel.Exit, (...args) => listener(args[0] as PtyExit)),
   },

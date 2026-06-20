@@ -45,7 +45,7 @@ describe('viewForDisplay', () => {
   it('shares the camera and exposes every canvas node to both windows (spanning)', () => {
     const s = apply(baseScene(), {
       type: 'addNode',
-      node: { id: 'n1', canvasId: 'main', ownerDisplayId: 'A', x: 100, y: 100, width: 800, height: 480, ptyId: 'n1' },
+      node: { id: 'n1', canvasId: 'main', x: 100, y: 100, width: 800, height: 480, ptyId: 'n1' },
     });
     const a = viewForDisplay(s, 'A');
     const b = viewForDisplay(s, 'B');
@@ -58,7 +58,7 @@ describe('viewForDisplay', () => {
     const s = apply(
       baseScene(),
       { type: 'assignMonitor', displayId: 'B', canvasId: 'other' },
-      { type: 'addNode', node: { id: 'na', canvasId: 'main', ownerDisplayId: 'A', x: 0, y: 0, width: 800, height: 480, ptyId: 'na' } },
+      { type: 'addNode', node: { id: 'na', canvasId: 'main', x: 0, y: 0, width: 800, height: 480, ptyId: 'na' } },
     );
     expect(viewForDisplay(s, 'A')?.nodes.map((n) => n.id)).toEqual(['na']);
     expect(viewForDisplay(s, 'B')?.nodes).toEqual([]); // B is on 'other' — sees nothing from 'main'

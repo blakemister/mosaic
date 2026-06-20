@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import { CanvasChannel, PtyChannel } from '@shared/types';
-import type { PtyData, PtyExit, PtyInput, PtyKill, PtyResize, PtySpawnRequest } from '@shared/types';
+import type { PtyData, PtyExit, PtyInput, PtyResize, PtySpawnRequest } from '@shared/types';
 import type { CanvasAction, DragState } from '@shared/canvas';
 import { PtyManager } from './pty-manager';
 import type { CanvasStore } from './canvas-store';
@@ -29,7 +29,6 @@ export const registerPtyIpc = (): PtyManager => {
   });
   ipcMain.on(PtyChannel.Input, (_event, msg: PtyInput) => manager.write(msg.id, msg.data));
   ipcMain.on(PtyChannel.Resize, (_event, msg: PtyResize) => manager.resize(msg.id, msg.cols, msg.rows));
-  ipcMain.on(PtyChannel.Kill, (_event, msg: PtyKill) => manager.kill(msg.id));
 
   return manager;
 };

@@ -33,12 +33,10 @@ describe('createMosaicApi', () => {
     void api.pty.spawn({ id: 'a', cols: 80, rows: 24 });
     api.pty.input({ id: 'a', data: 'ls\r' });
     api.pty.resize({ id: 'a', cols: 100, rows: 30 });
-    api.pty.kill({ id: 'a' });
 
     expect(transport.invoke).toHaveBeenCalledWith(PtyChannel.Spawn, { id: 'a', cols: 80, rows: 24 });
     expect(transport.send).toHaveBeenCalledWith(PtyChannel.Input, { id: 'a', data: 'ls\r' });
     expect(transport.send).toHaveBeenCalledWith(PtyChannel.Resize, { id: 'a', cols: 100, rows: 30 });
-    expect(transport.send).toHaveBeenCalledWith(PtyChannel.Kill, { id: 'a' });
   });
 
   it('delivers pty data/exit events to subscribers and unsubscribes', () => {

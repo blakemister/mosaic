@@ -27,8 +27,6 @@ export const PtyChannel = {
   Input: 'pty:input',
   /** renderer → main (send): resize a PTY (cols/rows) → SIGWINCH + reflow. */
   Resize: 'pty:resize',
-  /** renderer → main (send): kill a PTY because its pane closed. */
-  Kill: 'pty:kill',
   /** main → renderer (send): a PTY produced output. */
   Data: 'pty:data',
   /** main → renderer (send): a PTY process exited. */
@@ -48,7 +46,6 @@ export type PtySpawnRequest = {
 
 export type PtyInput = { id: string; data: string };
 export type PtyResize = { id: string; cols: number; rows: number };
-export type PtyKill = { id: string };
 export type PtyData = { id: string; data: string };
 export type PtyExit = { id: string; exitCode: number; signal?: number };
 
@@ -119,8 +116,6 @@ export type MosaicApi = {
     input: (msg: PtyInput) => void;
     /** Resize a PTY → SIGWINCH + reflow (fire-and-forget). */
     resize: (msg: PtyResize) => void;
-    /** Kill a PTY because its pane closed (fire-and-forget). */
-    kill: (msg: PtyKill) => void;
     /** Subscribe to PTY output; returns an unsubscribe. */
     onData: (listener: (msg: PtyData) => void) => Unsubscribe;
     /** Subscribe to PTY exit; returns an unsubscribe. */

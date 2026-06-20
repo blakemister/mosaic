@@ -61,7 +61,6 @@ const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
       node: {
         id,
         canvasId,
-        ownerDisplayId: display.id,
         x: offset.x + 40,
         y: offset.y + 40,
         width: NODE_W,

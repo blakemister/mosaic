@@ -18,7 +18,8 @@ const serializeTerminal = (term: Terminal): string => {
 /**
  * A single interactive terminal pane: an xterm bound to a main-process PTY.
  * Keystrokes flow to the PTY; PTY output renders live; the pane stays sized to
- * its container (fit → SIGWINCH); closing it kills the PTY.
+ * its container (fit → SIGWINCH); the PTY outlives the pane and is reaped only
+ * by killAll on quit (so reassigning a monitor never ends a live session).
  */
 export const TerminalPane = ({ id }: { id: string }) => {
   const containerRef = useRef<HTMLDivElement>(null);

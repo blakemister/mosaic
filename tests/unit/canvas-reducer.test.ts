@@ -15,7 +15,6 @@ const node = (id: string, canvasId = 'main', x = 0, y = 0): CanvasNode => ({
   width: 800,
   height: 480,
   ptyId: id,
-  ownerDisplayId: 'd1',
 });
 
 describe('applyCanvasAction', () => {

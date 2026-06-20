@@ -10,7 +10,6 @@ export type PtyControls = {
   spawn: (cols: number, rows: number) => Promise<void>;
   input: (data: string) => void;
   resize: (cols: number, rows: number) => void;
-  kill: () => void;
 };
 
 /**
@@ -42,7 +41,6 @@ export const usePty = (id: string, handlers: PtyHandlers): PtyControls => {
       spawn: (cols, rows) => window.mosaic.pty.spawn({ id, cols, rows }),
       input: (data) => window.mosaic.pty.input({ id, data }),
       resize: (cols, rows) => window.mosaic.pty.resize({ id, cols, rows }),
-      kill: () => window.mosaic.pty.kill({ id }),
     }),
     [id],
   );
