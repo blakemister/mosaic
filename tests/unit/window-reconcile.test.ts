@@ -45,9 +45,10 @@ describe('reconcileWindows', () => {
     expect(toDestroy).toEqual(['2']);
   });
 
-  it('is a no-op for an unchanged set (re-pin only, nothing to add/remove)', () => {
-    const { toCreate, toDestroy } = reconcileWindows(['1'], setOf(display('1')));
+  it('is a re-pin only for an unchanged set (nothing to add/remove)', () => {
+    const { toCreate, toRePin, toDestroy } = reconcileWindows(['1'], setOf(display('1')));
     expect(toCreate).toEqual([]);
+    expect(toRePin.map((d) => d.id)).toEqual(['1']); // the unchanged display is re-pinned, not ignored
     expect(toDestroy).toEqual([]);
   });
 });

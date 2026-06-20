@@ -415,6 +415,18 @@ describe('monitorWorldOffset: distinct-seam bezel (stacked columns)', () => {
     expect(monitorWorldOffset(mon(1920, 0), mon(0, 0), 50)).toEqual({ x: 1970, y: 0 });
     expect(monitorWorldOffset(mon(1920, 0), mon(0, 0), 0)).toEqual({ x: 1920, y: 0 });
   });
+
+  it('irregular L-shape: a seam column in a DIFFERENT row is not counted for the target', () => {
+    // A top row [A | B] plus a lone bottom-right monitor T. The intermediate
+    // column (B's left edge at x=1920) lives only in the top row, so T — in the
+    // bottom row — must not gain a bezel for a seam it doesn't sit behind. Only
+    // T's own seam counts (1 × 50 → x 3890); the old x-only count added B's too
+    // (2 × 50 → 3940), disagreeing with physicalSpan's row-restricted tie-break.
+    const a = mon(0, 0); // anchor, top-left
+    const b = mon(1920, 0); // top row, middle
+    const t = mon(3840, 1080); // bottom row, far right
+    expect(monitorWorldOffset(t, a, 50, [a, b, t])).toEqual({ x: 3890, y: 1080 });
+  });
 });
 
 describe('worldContainerTransform / screenToWorldPoint (render transform)', () => {
@@ -487,6 +499,25 @@ describe('worldContainerTransform / screenToWorldPoint (render transform)', () =
     const back = screenToWorldPoint(screen, camera, offset, sf);
     expect(back.x).toBeCloseTo(world.x, 6);
     expect(back.y).toBeCloseTo(world.y, 6);
+  });
+
+  it('absolute forward transform with zoom≠1 AND scaleFactor≠1 AND offset≠0 (the zoom-bug guard)', () => {
+    // All of pan, zoom, scaleFactor, and offset non-identity at once, asserted as
+    // hand-computed ABSOLUTES — not a round-trip, which would cancel a shared
+    // error (lessons #1). A regression that (re)scaled the physical offset by zoom
+    // would change translateX and fail here, the exact bug the round-trips missed.
+    const offset = { x: 1920, y: 0 };
+    const sf = 1.25;
+
+    const t2 = worldContainerTransform({ panX: 40, panY: 20, zoom: 2 }, offset, sf);
+    expect(t2.scale).toBeCloseTo(1.6, 9); // 2 / 1.25
+    expect(t2.translateX).toBeCloseTo(-1600, 9); // (−40·2 − 1920) / 1.25
+    expect(1000 * t2.scale + t2.translateX).toBeCloseTo(0, 9); // world 1000 → CSS 0
+
+    const tHalf = worldContainerTransform({ panX: 40, panY: 20, zoom: 0.5 }, offset, sf);
+    expect(tHalf.scale).toBeCloseTo(0.4, 9); // 0.5 / 1.25
+    expect(tHalf.translateX).toBeCloseTo(-1552, 9); // (−40·0.5 − 1920) / 1.25
+    expect(1000 * tHalf.scale + tHalf.translateX).toBeCloseTo(-1152, 9); // 400 − 1552
   });
 
   it('cross-monitor drag hand-off: world under the cursor is continuous across a seam (bar the bezel)', () => {

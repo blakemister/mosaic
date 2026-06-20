@@ -4,16 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import { usePty } from './usePty';
-
-/** Serialize the visible + scrollback buffer to text (read-only E2E seam). */
-const serializeTerminal = (term: Terminal): string => {
-  const buf = term.buffer.active;
-  const lines: string[] = [];
-  for (let i = 0; i < buf.length; i++) {
-    lines.push(buf.getLine(i)?.translateToString(true) ?? '');
-  }
-  return lines.join('\n');
-};
+import { serializeTerminal } from './serializeTerminal';
 
 /**
  * A single interactive terminal pane: an xterm bound to a main-process PTY.

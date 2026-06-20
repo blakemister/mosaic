@@ -4,6 +4,7 @@ import {
   canvasIds,
   createScene,
   monitorStrip,
+  nextCanvasId,
   viewForDisplay,
   type CanvasAction,
   type Scene,
@@ -66,6 +67,41 @@ describe('viewForDisplay', () => {
     // zero), so moving it to its own canvas doesn't shift its view.
     expect(viewForDisplay(s, 'B')?.physicalOffset).toEqual({ x: 1970, y: 0 });
   });
+
+  it('maps a vertically-stacked monitor to a positive y offset (2D layout, not just a row)', () => {
+    const s = apply(
+      {
+        ...createScene(),
+        displays: [
+          { id: 'TOP', bounds: { x: 0, y: -1080, width: 1920, height: 1080 }, scaleFactor: 1 },
+          { id: 'BOT', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
+        ],
+        bezelPx: 0,
+      },
+      { type: 'assignMonitor', displayId: 'TOP', canvasId: 'main' },
+      { type: 'assignMonitor', displayId: 'BOT', canvasId: 'main' },
+    );
+    expect(viewForDisplay(s, 'TOP')?.physicalOffset).toEqual({ x: 0, y: 0 }); // global anchor (topmost)
+    expect(viewForDisplay(s, 'BOT')?.physicalOffset).toEqual({ x: 0, y: 1080 });
+  });
+
+  it("passes a mixed-DPI monitor's scaleFactor through and counts the prior PHYSICAL width", () => {
+    const s = apply(
+      {
+        ...createScene(),
+        displays: [
+          { id: 'A', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
+          { id: 'M', bounds: { x: 1920, y: 0, width: 1536, height: 1080 }, scaleFactor: 1.25 }, // 1536 DIP = 1920 physical
+        ],
+        bezelPx: 0,
+      },
+      { type: 'assignMonitor', displayId: 'A', canvasId: 'main' },
+      { type: 'assignMonitor', displayId: 'M', canvasId: 'main' },
+    );
+    const m = viewForDisplay(s, 'M');
+    expect(m?.scaleFactor).toBe(1.25); // DPI passed through to the renderer
+    expect(m?.physicalOffset).toEqual({ x: 1920, y: 0 }); // A's TRUE physical width, not its 1920 DIP
+  });
 });
 
 describe('canvasIds', () => {
@@ -76,6 +112,15 @@ describe('canvasIds', () => {
       { type: 'setCamera', canvasId: 'empty', camera: { panX: 0, panY: 0, zoom: 1 } },
     );
     expect(canvasIds(s.canvas).sort()).toEqual(['empty', 'main', 'work']);
+  });
+});
+
+describe('nextCanvasId', () => {
+  it('returns the smallest free canvas-N, skipping non-canvas ids like the default', () => {
+    expect(nextCanvasId([])).toBe('canvas-1');
+    expect(nextCanvasId(['main'])).toBe('canvas-1'); // not canvas-2 — the old length+1 overcount is gone
+    expect(nextCanvasId(['main', 'canvas-1'])).toBe('canvas-2');
+    expect(nextCanvasId(['canvas-2', 'canvas-1'])).toBe('canvas-3');
   });
 });
 

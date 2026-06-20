@@ -8,6 +8,7 @@
     "src/main",
     "src/preload",
     "src/shared",
+    "src/renderer/global.d.ts",
     "tests",
     "electron.vite.config.ts",
     "vitest.config.ts"
