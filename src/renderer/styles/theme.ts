@@ -28,7 +28,34 @@ export const color = {
 /** The two faces: a mono for instrument data, a sans for the wordmark + prose. */
 export const font = {
   mono: '"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace',
-  sans: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+  sans: '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif',
+} as const;
+
+/**
+ * Liquid-glass tokens — the single source of truth for the frosted shell chrome
+ * (AppBar fill, the wordmark button, the canvas-picker chips, the monitor pips).
+ * `glass.ts`'s `glassPanel()` reads these and never hardcodes alphas/radii.
+ *
+ * Over the FLAT `#0b0d12` void there is nothing behind the bar to refract, so a
+ * faint self-supplied sheen (a low-contrast top→bottom gradient) baked INTO the
+ * panel is what makes glass read as glass (decision D2). This is chrome-only and
+ * deliberately NEVER touches `color.bg` (that would tint the whole canvas).
+ */
+export const glass = {
+  /** Panel fill alpha (0–1), composited over whatever is behind the chrome. */
+  fillAlpha: 0.72,
+  /** Backdrop blur radius in px (> 0 — what frosts the canvas behind the bar). */
+  blur: 14,
+  /** Backdrop saturate multiplier (> 1 lets colors behind bleed through richer). */
+  saturate: 1.6,
+  /** Bright top specular hairline — color + alpha (0–1). */
+  specular: 'rgba(255, 255, 255, 0.55)',
+  specularAlpha: 0.55,
+  /** Soft inner highlight (an inset box-shadow) color. */
+  innerHighlight: 'rgba(255, 255, 255, 0.06)',
+  /** The baked sheen gradient stops (top → bottom), self-supplied per D2. */
+  sheenTop: 'rgba(255, 255, 255, 0.07)',
+  sheenBottom: 'rgba(255, 255, 255, 0.0)',
 } as const;
 
 /**
