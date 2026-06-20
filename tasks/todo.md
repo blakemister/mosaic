@@ -229,17 +229,24 @@ SPEC Success Criterion #3. ⚑ **Needs Blake's call** on the intended explicit-c
 - [ ] **Vertical-seam bezel** — `bezelGapBefore` applies the inset per VERTICAL seam (x-axis) only;
   stacked monitors get no horizontal-seam bezel (`f79c381` deferred it). ⚑ Decide if a y-axis bezel
   is wanted now that bezel default is 0.
-- [ ] **Broader 2D mixed-DPI tests** — current coverage is a horizontal row + one stacked case;
-  add 3+ DPIs in L/T arrangements, diagonal-only adjacency, both-axis overlap.
+- [ ] **Broader 2D mixed-DPI tests** — the audit added a vertical/2D `viewForDisplay` case, a
+  mixed-DPI scaleFactor passthrough, and an irregular L-shape bezel test; still open: 3+ DPIs in
+  L/T arrangements, diagonal-only adjacency, both-axis overlap.
 - [ ] **Surface `ALWAYS_SHOW_LAUNCH` in the UI** instead of a source flag; polish the "you are here"
   marker / canvas color patches on the launch screen.
-- [ ] **Code-hygiene: retire the owner/mirror remnants.** The owner/mirror PTY model was dropped
-  (`f79c381`) but stale comments/types survive and now mislead: `TerminalPane.tsx:21` says "closing
-  it kills the PTY" (the same file does NOT, lines 98-100); `CanvasView.tsx:22-24` says "the owner
-  window runs the live PTY, the rest mirror"; `canvas.ts`'s `ownerDisplayId` field + docstring are
-  vestigial (set for seed placement, read by no spawn gate); the `pty:kill` channel + `usePty.kill`
-  control + their "because its pane closed" comments are orphaned. Update the comments and decide
-  whether to remove `ownerDisplayId` / `pty:kill`. (Found by the doc-verification completeness critic.)
+- [x] **Code-hygiene: retire the owner/mirror remnants** — done in the audit sweep (`0112a17`): the
+  orphaned `pty:kill` channel/type/api/preload/`usePty.kill` chain removed end-to-end (kept
+  `PtyManager.kill` for the pending explicit-close decision); the vestigial `ownerDisplayId` field
+  removed type-wide; the stale "closing kills the PTY" / "owner window runs the live PTY" JSDoc
+  corrected.
+- [ ] **WindowManager.sync recreate-branch unit test** — `reconcileWindows` is unit-tested (pure), but
+  `sync`'s recreate-when-window-lost branch + the closed-handler guard aren't. Needs a `BrowserWindow`
+  factory injected into `WindowManager`; deferred (refactor of working, e2e-validated code, > the
+  medium severity). (Audit `mosaic-code-audit`.)
+- [ ] **Cross-window drag-handoff e2e** — the `scene.drag` broadcast (the riskiest IPC path) is covered
+  by unit-level mapping + a single-window drag + geometry seam continuity, but no e2e proves a node
+  driven under a second window's cursor across the seam. Needs a `scene.drag` diag seam (`__canvasState`
+  exposes `scene.canvas` only). Deferred. (Audit `mosaic-code-audit`.)
 - [x] **Diagnostic overlay removed** — the temporary per-window ruler/ticks/readout (`f0a926e`) was
   removed (`86ef702`) once mixed-DPI alignment was signed off; only the minimal read-only
   `window.__diag` seam is kept for the e2e.

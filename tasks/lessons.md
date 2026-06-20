@@ -233,3 +233,21 @@ mixed-DPI rig on one display and prove every world tick collapses onto one conti
 **Guardrail:** run an adversarial review on every non-trivial subsystem before "done." Build an
 injection seam for hardware-dependent behavior. Treat the SPEC as living — reconcile it to the
 code at each post-mortem.
+
+### 16. Whole-codebase audit: fan out to find, verify adversarially, then fix serially
+**Observation:** a one-shot "clean up the code" pass misses things and risks unsafe edits.
+**What worked (`mosaic-code-audit` workflow):** 8 area-auditors fanned out across all 27 source files
+× 5 dimensions (correctness / dead-code / simplification / perf / test-gaps), then an INDEPENDENT
+skeptic re-read the code behind each finding before it counted — 43 raw → 36 confirmed real, and 5 of
+those were marked `fixSafe: false` (real issue, but the proposed fix as written would break strict TS
+or regress behavior, e.g. removing `ownerDisplayId` from one site only, or `(buttons & 1) === 0`
+killing a middle-button pan). Fixes were then applied SERIALLY in the main loop (not in the workflow):
+the changes were cross-cutting (the `pty:kill` removal spanned 6 files) so parallel mutation would
+conflict, and each logical group ran typecheck/lint/unit/e2e before commit.
+**Testability seams the fixes needed:** inject the broadcast sink into `CanvasStore` (Electron-free →
+unit-testable, mirrors `PtyManager`'s injected events) and add a `batch()` to coalesce broadcasts;
+extract `serializeTerminal` to a pure module typed against a narrow structural buffer (no xterm import);
+add `src/renderer/global.d.ts` to `tsconfig.node.json` so a renderer-store test sees the `window.mosaic`
+augmentation. **Guardrail:** find in parallel, but trust a finding only after an independent verifier
+re-derives it from the code; apply cross-cutting fixes serially with the gate suite between groups; and
+when a fix needs testability, prefer dependency injection / a narrow structural type over a config hack.
