@@ -23,6 +23,11 @@ files:
   - '!.eslintrc.cjs'
   - '!{tsconfig.json,tsconfig.base.json,tsconfig.node.json,tsconfig.web.json}'
   - '!{SPEC.md,.gitattributes}'
+  # node-pty ships every platform's prebuilds + its build sources; an x64 Windows
+  # build needs none of the cross-platform binaries or the TS/C++ sources.
+  - '!**/node_modules/node-pty/prebuilds/{win32-arm64,darwin-x64,darwin-arm64}/**'
+  - '!**/node_modules/node-pty/third_party/**/win10-arm64/**'
+  - '!**/node_modules/node-pty/{src,scripts,deps}/**'
 
 # node-pty is a native module: keep its prebuilt .node binary plus the bundled
 # ConPTY/winpty helpers on disk, outside the asar, so they can be loaded at runtime.

@@ -177,6 +177,24 @@ native dep ships ABI-stable N-API prebuilds, set `npmRebuild: false` to avoid ne
 toolchain on the packaging box. `dist/` is gitignored — commit the config + icon, never the
 artifacts. (memory: `node-pty-electron-abi`)
 
+### 15. Package size: bundled deps belong in devDependencies; trim cross-platform native binaries
+**Symptom:** the first package shipped `react`/`react-dom`/`@xterm/*`/`zustand` inside `app.asar`
+(17 MB) even though Vite already inlines them into `out/renderer`, plus node-pty's arm64 + darwin
+prebuilds in an x64 Windows build.
+**Root cause:** electron-builder ships everything in `dependencies`. With electron-vite's
+`externalizeDepsPlugin`, only deps the MAIN/PRELOAD process `require()`s at runtime need to be
+external (here: just `node-pty`). Renderer deps are bundled, so they're build-time from the
+package's view.
+**Fix:** moved the bundled renderer deps to `devDependencies` (only `node-pty` stays in
+`dependencies`); added `files` exclusions for node-pty's `prebuilds/{win32-arm64,darwin-*}`, the
+arm64 conpty, and its `src/scripts/deps`. Result: `app.asar` 17 MB → 1.5 MB, unpacked −20 MB,
+installer −3.4 MB. Verified the trimmed node-pty still spawns from the packaged path.
+**Guardrail:** in an electron-vite app, `dependencies` should contain ONLY externalized (native /
+un-bundled) modules; everything the renderer bundles goes in `devDependencies` — do NOT "promote"
+react back to `dependencies` (it silently re-bloats `app.asar` by ~15 MB). Exclude a native dep's
+cross-platform prebuilds for the target arch. Prove the win with before/after `app.asar` + installer
+bytes, and re-run the packaged-module spawn check after any node-pty `files` exclusion.
+
 ---
 
 ## State & persistence
