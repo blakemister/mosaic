@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -21,7 +21,7 @@ const serializeTerminal = (term: Terminal): string => {
  * its container (fit → SIGWINCH); the PTY outlives the pane and is reaped only
  * by killAll on quit (so reassigning a monitor never ends a live session).
  */
-export const TerminalPane = ({ id }: { id: string }) => {
+const TerminalPaneView = ({ id }: { id: string }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
 
@@ -82,11 +82,19 @@ export const TerminalPane = ({ id }: { id: string }) => {
       term.writeln(`\r\n\x1b[31mFailed to start shell: ${String(err)}\x1b[0m`);
     });
 
-    // Keep the PTY's size in lockstep with the pane.
+    // Keep the PTY's size in lockstep with the pane. fit() only changes the grid
+    // when the pixel size crosses a cell boundary, so skip the IPC + SIGWINCH on
+    // the common sub-cell ticks where cols/rows are unchanged.
+    let lastCols = term.cols;
+    let lastRows = term.rows;
     const observer = new ResizeObserver(() => {
       try {
         fit.fit();
-        pty.resize(term.cols, term.rows);
+        if (term.cols !== lastCols || term.rows !== lastRows) {
+          lastCols = term.cols;
+          lastRows = term.rows;
+          pty.resize(term.cols, term.rows);
+        }
       } catch {
         // pane detached mid-resize
       }
@@ -107,3 +115,10 @@ export const TerminalPane = ({ id }: { id: string }) => {
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }} />;
 };
+
+/**
+ * Memoized on `id` (its only, stable prop): CanvasView re-renders on every
+ * camera/drag broadcast, but a pane's xterm subtree must not reconcile per frame
+ * — only the outer node div's transform needs to update.
+ */
+export const TerminalPane = memo(TerminalPaneView);

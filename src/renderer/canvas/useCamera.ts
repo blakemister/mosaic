@@ -42,6 +42,14 @@ export const useCamera = (
       el.setPointerCapture(e.pointerId);
 
       const move = (ev: PointerEvent): void => {
+        // End if every button is up: a release off this window (e.g. over the
+        // bezel gap) or a lost capture fires no pointerup on el, which would
+        // otherwise leave the pan listener attached and re-pan on the next hover.
+        // `buttons === 0` (not `& 1`) so a middle-button pan ends too.
+        if (ev.buttons === 0) {
+          end();
+          return;
+        }
         // World is physical px; a CSS-px drag of dx covers dx·scaleFactor/zoom of world.
         const dx = (ev.clientX - start.x) * scaleFactor;
         const dy = (ev.clientY - start.y) * scaleFactor;
@@ -51,13 +59,17 @@ export const useCamera = (
           camera: { panX: startPan.x - dx / zoom, panY: startPan.y - dy / zoom, zoom },
         });
       };
-      const up = (ev: PointerEvent): void => {
-        el.releasePointerCapture(ev.pointerId);
+      const end = (): void => {
+        el.releasePointerCapture?.(e.pointerId);
         el.removeEventListener('pointermove', move);
-        el.removeEventListener('pointerup', up);
+        el.removeEventListener('pointerup', end);
+        el.removeEventListener('pointercancel', end);
+        window.removeEventListener('blur', end);
       };
       el.addEventListener('pointermove', move);
-      el.addEventListener('pointerup', up);
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      window.addEventListener('blur', end);
     };
 
     const onWheel = (e: WheelEvent): void => {

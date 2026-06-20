@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -45,13 +46,15 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   });
 
   // A window-local client point → the world point on THIS monitor's canvas.
-  const clientToWorld = (clientX: number, clientY: number): Point | null => {
+  // Stable (reads only refs) so the native drag listener can call the one copy of
+  // this geometry-sensitive math instead of re-implementing it inline.
+  const clientToWorld = useCallback((clientX: number, clientY: number): Point | null => {
     const el = containerRef.current;
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     const { camera, physicalOffset, scaleFactor } = stateRef.current;
     return screenToWorldPoint({ x: clientX - rect.left, y: clientY - rect.top }, camera, physicalOffset, scaleFactor);
-  };
+  }, []);
 
   const onDoubleClick = (e: ReactMouseEvent): void => {
     if (e.target !== e.currentTarget || !canvasId) return;
@@ -104,11 +107,9 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
         return;
       }
       const d = dragRef.current;
-      const el = containerRef.current;
-      if (!d || !el) return;
-      const rect = el.getBoundingClientRect();
-      const { camera, physicalOffset, scaleFactor } = stateRef.current;
-      const w = screenToWorldPoint({ x: ev.clientX - rect.left, y: ev.clientY - rect.top }, camera, physicalOffset, scaleFactor);
+      if (!d) return;
+      const w = clientToWorld(ev.clientX, ev.clientY);
+      if (!w) return;
       dispatchCanvas({ type: 'moveNode', id: d.nodeId, x: w.x - d.grabDX, y: w.y - d.grabDY });
     };
     window.addEventListener('pointermove', onMove);
@@ -121,7 +122,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
       window.removeEventListener('pointercancel', end);
       window.removeEventListener('blur', end);
     };
-  }, [myDragNodeId]);
+  }, [myDragNodeId, clientToWorld]);
 
   // If this window unmounts (wordmark → setup, reassignment, hotplug) while it's
   // driving a drag, end the drag so it can't be stranded "grabbed".
@@ -151,16 +152,19 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
 
   // Read-only seam for the DPI-alignment e2e: this window's resolved view + size,
   // so the test can convert any rendered element's CSS rect into the shared
-  // physical "desk" frame and assert cross-monitor continuity.
+  // physical "desk" frame and assert cross-monitor continuity. Set once and read
+  // live values through stateRef, so it doesn't re-allocate on every pan/zoom
+  // frame; cleaned up on unmount so it can't outlive the window.
   useEffect(() => {
-    (window as unknown as { __diag?: () => unknown }).__diag = () => ({
-      scaleFactor,
-      physicalOffset,
-      camera,
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-    });
-  });
+    const w = window as unknown as { __diag?: () => unknown };
+    w.__diag = () => {
+      const { scaleFactor, physicalOffset, camera } = stateRef.current;
+      return { scaleFactor, physicalOffset, camera, innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+    };
+    return () => {
+      delete w.__diag;
+    };
+  }, []);
 
   return (
     <div ref={containerRef} style={viewport} onDoubleClick={onDoubleClick}>
