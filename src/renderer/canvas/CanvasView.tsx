@@ -170,6 +170,18 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     });
   };
 
+  // Raise (F4): bring a node to the front on a plain left-button press. The single
+  // owner of the raise precedence gate — both dispatch sites below (the node-wrapper
+  // body press and startDrag's header press) call this, so the guard can't drift.
+  // Wrapped by the lock check (lock > shift-pan > ctrl-zoom > raise > normal): a
+  // locked workspace suppresses raise like every viewport mutation, and a held
+  // Shift/Ctrl or non-primary button defers to its higher tier (D-Q4). Dispatched
+  // explicitly at each site, not via bubble order (D-Q2); decoupled from focus
+  // (D-Q3); the reducer's same-reference no-op skips the broadcast when already on top.
+  const raiseOnPress = (e: ReactPointerEvent, id: string): void => {
+    if (!locked && shouldRaiseOnPointerDown(e)) dispatchCanvas({ type: 'raiseNode', id });
+  };
+
   // Dragging a node is broadcast as scene.drag — a WORLD-space grab offset, hence
   // monitor-independent — so whichever window the cursor is physically over drives
   // the node. Pointer events can't cross BrowserWindows, so this hand-off is what
@@ -185,15 +197,9 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     // stream wraps them. (Order: shift-pan ranks above ctrl-zoom, but each just
     // bails here; the shared precedence policy decides the winner in the gate.)
     if (e.shiftKey || e.ctrlKey) return;
-    // Raise (F4, D-Q2): a node grabbed from behind comes to the front as it moves.
-    // Dispatched at the TOP of startDrag — explicitly, not relying on bubble order
-    // with the wrapper handler below — behind the same plain-left-button gate
-    // (D-Q4), wrapped by the lock check (lock > shift-pan > ctrl-zoom > raise): a
-    // locked workspace suppresses raise like every other viewport mutation.
-    // Decoupled from focus (D-Q3); the reducer's same-reference no-op skips the
-    // broadcast when the node is already on top. Raise is NOT suppressed by the
-    // header's stopPropagation because it runs before it.
-    if (!locked && shouldRaiseOnPointerDown(e)) dispatchCanvas({ type: 'raiseNode', id: node.id });
+    // Raise at the TOP of startDrag (D-Q2) so a node grabbed from behind comes
+    // forward as it moves — runs before stopPropagation, so the header press raises.
+    raiseOnPress(e, node.id);
     e.stopPropagation();
     // Lock (D5): node drag is a viewport mutation — suppressed while locked.
     if (locked) return;
@@ -307,19 +313,12 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           <div
             key={n.id}
             data-node-id={n.id}
-            // Raise (F4, D-Q2/D-Q4): a plain left-button press anywhere on the node
-            // — header or terminal body — brings it to the front. Header presses
-            // raise via startDrag and stopPropagation before reaching here; a body
-            // press bubbles to this handler. Wrapped by the lock check (lock is the
-            // top of precedence — a locked workspace suppresses raise). We do NOT
-            // stopPropagation: the pan gate (useCamera, isPan) already ignores a left
-            // press whose target is a node child, so leaving propagation intact keeps
-            // the capture-phase precedence gate (shift-pan / ctrl-zoom) observing the
-            // event. Decoupled from focus (D-Q3); the reducer's same-reference no-op
-            // skips the redundant broadcast when this node is already on top.
-            onPointerDown={(e) => {
-              if (!locked && shouldRaiseOnPointerDown(e)) dispatchCanvas({ type: 'raiseNode', id: n.id });
-            }}
+            // Raise (F4): a body press bubbles here (header presses raise via startDrag
+            // + stopPropagation before reaching this handler). We deliberately do NOT
+            // stopPropagation — the pan gate (useCamera, isPan) already ignores a left
+            // press whose target is a node child, so leaving propagation intact lets the
+            // capture-phase precedence gate (shift-pan / ctrl-zoom) still observe it.
+            onPointerDown={(e) => raiseOnPress(e, n.id)}
             style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}
           >
             <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
