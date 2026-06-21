@@ -40,10 +40,6 @@ describe('isPan (the pure pan-gate predicate)', () => {
     // Shift is held but the button is secondary (button 2): NOT a pan. Reserved
     // for any future context behavior; F3 only claims the primary button.
     expect(isPan({ target: other, button: 2, shiftKey: true }, el)).toBe(false);
-    // Even on the empty canvas, a right-click is not a pan (button !== 0/1 and
-    // target === el is the only thing that would qualify it — and it does, since
-    // target === el pans regardless of button; assert the node case stays false).
-    expect(isPan({ target: other, button: 2, shiftKey: true }, el)).toBe(false);
   });
 
   it('matches criterion 12 truth table exactly', () => {
