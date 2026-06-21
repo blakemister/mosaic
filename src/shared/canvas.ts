@@ -105,6 +105,7 @@ export type CanvasAction =
   | { type: 'setCamera'; canvasId: CanvasId; camera: Camera }
   | { type: 'addNode'; node: CanvasNode }
   | { type: 'moveNode'; id: NodeId; x: number; y: number }
+  | { type: 'raiseNode'; id: NodeId }
   | { type: 'removeNode'; id: NodeId };
 
 /**
@@ -130,6 +131,20 @@ export const applyCanvasAction = (state: CanvasState, action: CanvasAction): Can
       const node = state.nodes[action.id];
       if (!node) return state;
       return { ...state, nodes: { ...state.nodes, [action.id]: { ...node, x: action.x, y: action.y } } };
+    }
+    case 'raiseNode': {
+      // Raise to the top of the canvas's paint order == move the node's key last
+      // in the `nodes` Record (render order is `Object.values` insertion order, so
+      // later-in-array paints on top — see CanvasView). Session-only (node order is
+      // not persisted, D-Q1). No numeric z, no PersistedLayout bump.
+      const node = state.nodes[action.id];
+      if (!node) return state; // unknown/removed id — no-op, same reference
+      const keys = Object.keys(state.nodes);
+      if (keys[keys.length - 1] === action.id) return state; // already on top — same reference, skips broadcast
+      const nodes: Record<NodeId, CanvasNode> = {};
+      for (const k of keys) if (k !== action.id) nodes[k] = state.nodes[k];
+      nodes[action.id] = node; // reinsert last → highest
+      return { ...state, nodes };
     }
     case 'removeNode': {
       if (!state.nodes[action.id]) return state;

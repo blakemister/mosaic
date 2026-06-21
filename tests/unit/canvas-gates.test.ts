@@ -3,6 +3,7 @@ import {
   INTERACTION_PRECEDENCE,
   isViewportLocked,
   resolveInteraction,
+  shouldRaiseOnPointerDown,
   type InteractionTier,
 } from '../../src/shared/interaction';
 
@@ -91,6 +92,14 @@ describe('interaction precedence policy', () => {
     expect(isViewportLocked({ locked: false, shiftKey: true, primaryButton: true })).toBe(false);
   });
 
+  it('raise stays dormant in resolveInteraction — F4 dispatches from the node handlers, not the gate', () => {
+    // F4's raise is NOT routed through resolveInteraction (that would clash with the
+    // pinned dormant-raise contract above); it dispatches from CanvasView's node
+    // wrapper / startDrag. So a plain on-node press must still resolve to `normal`
+    // here, leaving the wrapper handler — not the capture gate — to own the raise.
+    expect(resolveInteraction({ locked: false, onNode: true, primaryButton: true })).toBe('normal');
+  });
+
   it('every resolved tier is a member of the declared precedence list (totality)', () => {
     const inputs = [
       { locked: true },
@@ -104,5 +113,35 @@ describe('interaction precedence policy', () => {
     for (const input of inputs) {
       expect(INTERACTION_PRECEDENCE).toContain(resolveInteraction(input));
     }
+  });
+});
+
+/**
+ * F4 raise gate (D-Q4): the pure decision behind the node-wrapper / startDrag
+ * raise. Fires only on a plain left-button press; defers to the higher tiers by
+ * skipping when Shift (shift-pan) or Ctrl (ctrl-zoom) is held, and never on a
+ * middle/right (non-primary) button. Tested without a DOM so the policy is pinned.
+ */
+describe('shouldRaiseOnPointerDown (F4 raise gate)', () => {
+  it('raises on a plain left-button press (no modifiers)', () => {
+    expect(shouldRaiseOnPointerDown({ button: 0, shiftKey: false, ctrlKey: false })).toBe(true);
+  });
+
+  it('does NOT raise when Shift is held — shift-pan outranks raise (AC6)', () => {
+    expect(shouldRaiseOnPointerDown({ button: 0, shiftKey: true, ctrlKey: false })).toBe(false);
+  });
+
+  it('does NOT raise when Ctrl is held — ctrl-zoom outranks raise (AC6)', () => {
+    expect(shouldRaiseOnPointerDown({ button: 0, shiftKey: false, ctrlKey: true })).toBe(false);
+  });
+
+  it('does NOT raise on the middle (1) or right (2) button (AC6, D-Q4)', () => {
+    expect(shouldRaiseOnPointerDown({ button: 1, shiftKey: false, ctrlKey: false })).toBe(false);
+    expect(shouldRaiseOnPointerDown({ button: 2, shiftKey: false, ctrlKey: false })).toBe(false);
+  });
+
+  it('a non-primary button with a modifier also does not raise', () => {
+    expect(shouldRaiseOnPointerDown({ button: 2, shiftKey: true, ctrlKey: false })).toBe(false);
+    expect(shouldRaiseOnPointerDown({ button: 1, shiftKey: false, ctrlKey: true })).toBe(false);
   });
 });

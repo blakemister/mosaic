@@ -63,6 +63,24 @@ describe('viewForDisplay', () => {
     expect(b?.nodes.map((n) => n.id)).toEqual(['n1']); // same node visible to both windows
   });
 
+  it('raiseNode reorders both windows of a shared canvas identically (F4 AC8)', () => {
+    // Two overlapping nodes on 'main' (A added first, B second) — B starts on top.
+    let s = apply(
+      baseScene(),
+      { type: 'addNode', node: { id: 'A', canvasId: 'main', x: 100, y: 100, width: 800, height: 480, ptyId: 'A' } },
+      { type: 'addNode', node: { id: 'B', canvasId: 'main', x: 120, y: 120, width: 800, height: 480, ptyId: 'B' } },
+    );
+    // Both windows see [A, B] (insertion order = paint order, last = top).
+    expect(viewForDisplay(s, 'A')?.nodes.map((n) => n.id)).toEqual(['A', 'B']);
+    expect(viewForDisplay(s, 'B')?.nodes.map((n) => n.id)).toEqual(['A', 'B']);
+
+    // Raise A → both windows now see [B, A] (A last/top). The mirror is one shared
+    // canvas, so window 'B' reorders identically to window 'A'.
+    s = apply(s, { type: 'raiseNode', id: 'A' });
+    expect(viewForDisplay(s, 'A')?.nodes.map((n) => n.id)).toEqual(['B', 'A']);
+    expect(viewForDisplay(s, 'B')?.nodes.map((n) => n.id)).toEqual(['B', 'A']);
+  });
+
   it('isolates monitors on different canvases', () => {
     const s = apply(
       baseScene(),

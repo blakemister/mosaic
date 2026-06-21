@@ -80,3 +80,26 @@ export const resolveInteraction = (input: InteractionInput): InteractionTier => 
  */
 export const isViewportLocked = (input: InteractionInput): boolean =>
   resolveInteraction(input) === 'lock';
+
+/** The pointerdown fields F4's raise gate inspects — DOM-free so it is unit-testable. */
+export type RaisePointerInput = {
+  /** Which mouse button fired (`PointerEvent.button`): 0 = primary/left. */
+  button: number;
+  /** Shift held — reserved for shift-pan, which outranks raise. */
+  shiftKey: boolean;
+  /** Ctrl held — reserved for ctrl-zoom, which outranks raise. */
+  ctrlKey: boolean;
+};
+
+/**
+ * F4 raise gate (pure, D-Q4): raise the clicked node to the front only on a
+ * plain left-button press. Defers to higher-precedence siblings by skipping when
+ * a modifier reserved for them is held — Shift (shift-pan) or Ctrl (ctrl-zoom) —
+ * and never fires on a non-primary (middle/right) button. The full precedence is
+ * `lock > shift-pan > ctrl-zoom > raise > normal`; this guard is written so a lock
+ * check (Feature 6) wraps it at the call site. Raise dispatches from CanvasView's
+ * node handlers, NOT through {@link resolveInteraction} (which keeps a plain on-node
+ * press at `normal` so the wrapper handler — not the gate — owns the raise).
+ */
+export const shouldRaiseOnPointerDown = ({ button, shiftKey, ctrlKey }: RaisePointerInput): boolean =>
+  button === 0 && !shiftKey && !ctrlKey;

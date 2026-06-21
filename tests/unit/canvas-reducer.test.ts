@@ -78,6 +78,44 @@ describe('applyCanvasAction', () => {
       expect(applyCanvasAction(s, { type: 'moveNode', id: 'ghost', x: 1, y: 1 })).toBe(s);
       expect(applyCanvasAction(s, { type: 'removeNode', id: 'ghost' })).toBe(s);
     });
+
+    // ── Feature 4: raiseNode (reinsert last = highest paint order) ─────────────
+    const three = (): CanvasState =>
+      [node('n1'), node('n2'), node('n3')].reduce(
+        (s, n) => applyCanvasAction(s, { type: 'addNode', node: n }),
+        createCanvasState(),
+      );
+
+    it('raiseNode moves an interior node to the end of nodes, preserving the rest (AC1)', () => {
+      const s = three();
+      expect(Object.keys(s.nodes)).toEqual(['n1', 'n2', 'n3']);
+      const next = applyCanvasAction(s, { type: 'raiseNode', id: 'n1' });
+      expect(Object.keys(next.nodes)).toEqual(['n2', 'n3', 'n1']); // n1 last, n2/n3 order kept
+      expect(next).not.toBe(s); // a real reorder is a new state
+    });
+
+    it('raising the already-top (last) node returns the SAME reference — no broadcast (AC2)', () => {
+      const s = three();
+      expect(applyCanvasAction(s, { type: 'raiseNode', id: 'n3' })).toBe(s);
+    });
+
+    it('raising a missing/unknown node id returns the SAME reference — no throw (AC3)', () => {
+      const s = three();
+      expect(applyCanvasAction(s, { type: 'raiseNode', id: 'ghost' })).toBe(s);
+    });
+
+    it('raiseNode never mutates the input and leaves the raised node fields untouched (AC4)', () => {
+      const s = three();
+      const frozen: CanvasState = { ...s, nodes: Object.freeze({ ...s.nodes }) as CanvasState['nodes'] };
+      const before = { ...s.nodes.n1 };
+      const next = applyCanvasAction(frozen, { type: 'raiseNode', id: 'n1' });
+      // Reinsert builds a fresh `nodes` map, so freezing the original map can't throw.
+      expect(Object.keys(next.nodes)).toEqual(['n2', 'n3', 'n1']);
+      // The raised node is the SAME object, with every field intact (only order moved).
+      expect(next.nodes.n1).toBe(s.nodes.n1);
+      expect(next.nodes.n1).toEqual(before);
+      expect(before).toEqual(node('n1')); // x,y,width,height,ptyId,canvasId all unchanged
+    });
   });
 
   it('never mutates the input state', () => {
