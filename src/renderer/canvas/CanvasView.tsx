@@ -8,11 +8,19 @@ import {
   useRef,
   useState,
 } from 'react';
-import { DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
-import { fitNodeCamera, screenToWorldPoint, worldContainerTransform, type Camera, type Point } from '@shared/geometry';
+import { canvasIds, DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
+import {
+  clampMenuAnchor,
+  fitNodeCamera,
+  screenToWorldPoint,
+  worldContainerTransform,
+  type Camera,
+  type Point,
+} from '@shared/geometry';
 import { shouldRaiseOnPointerDown } from '@shared/interaction';
-import { BAR_H } from '../styles/theme';
+import { BAR_H, channelHue, color } from '../styles/theme';
 import { dispatchCanvas, useCanvasStore } from '../store';
+import { AddMenu, MENU_H, MENU_W } from './AddMenu';
 import { useCamera } from './useCamera';
 import { useCameraAnimation } from './useCameraAnimation';
 import { TerminalPane } from '../terminal/TerminalPane';
@@ -20,6 +28,17 @@ import { TerminalPane } from '../terminal/TerminalPane';
 const NODE_W = 800;
 const NODE_H = 480;
 const HEADER_H = 26;
+// F7 add-menu: the edge gutter the screen-space picker keeps from the viewport.
+const MENU_GUTTER = 8;
+
+/**
+ * The open "Add to canvas" menu's state (F7) — window-local React state, NEVER in
+ * `Scene` (it must not broadcast a menu to every window). `screenX/screenY` is the
+ * clamped viewport-CSS-px anchor; `world` is the SPAWN point FROZEN at the
+ * double-click moment (F7-D3) — a DPI-aware world point, so it is not recomputed
+ * (the camera may pan between open and pick).
+ */
+type MenuState = { screenX: number; screenY: number; world: Point };
 // Focal-zoom clamp + framing (F2). Mirrors useCamera's MIN/MAX_ZOOM; the margin
 // leaves a small breathing gutter so the framed node isn't edge-to-edge.
 const MIN_ZOOM = 0.1;
@@ -56,6 +75,21 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   // survives the per-frame re-renders the pan's setCamera dispatches trigger;
   // cleared on every gesture end-path.
   const [shiftPanning, setShiftPanning] = useState(false);
+
+  // F7 add-menu: the open "Add to canvas" picker, or null. Window-local (never in
+  // Scene — F7-D9). One nullable slot IS the single-instance guarantee: a second
+  // double-click just replaces it; dismissing sets null.
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  // A stable closer so useCamera's dismiss callback (and the Escape effect) keep a
+  // single identity and don't rebind the capture-phase listener on every render.
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  // The hue this canvas reads as everywhere (the icon glyph in the menu) — the
+  // canvas's channel index → its color, falling back to accent when unresolved.
+  const channelHueValue = useMemo(
+    () => (canvasId ? channelHue(canvasIds(scene.canvas).indexOf(canvasId)) : color.accent),
+    [scene.canvas, canvasId],
+  );
 
   // Native (window-level) drag listeners + the F2 focal-zoom callbacks read the
   // live view through a ref, so they never rebind or use a stale offset mid-drag.
@@ -156,19 +190,66 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor, locked, {
     onShiftPanChange: setShiftPanning,
     onCtrlZoomNode,
+    // F7-D7: empty-canvas dismissal runs at the TOP of the gate, BEFORE the pan
+    // gate, then falls through — so the same press closes the menu AND still pans.
+    closeMenu,
   });
 
+  // F7-D1: a double-click on EMPTY canvas now OPENS the add-menu instead of
+  // spawning directly. Keep the original trigger + guard (target is the viewport
+  // container, a canvas is assigned, not locked). Capture TWO things: the clamped
+  // viewport-CSS anchor (where the chrome panel renders) and the FROZEN DPI-aware
+  // world spawn point (F7-D2/F7-D3) — both stored together in one MenuState slot.
   const onDoubleClick = (e: ReactMouseEvent): void => {
     // Lock (D5): spawn is a viewport mutation — suppressed while locked.
     if (locked || e.target !== e.currentTarget || !canvasId) return;
     const world = clientToWorld(e.clientX, e.clientY);
-    if (!world) return;
+    const el = containerRef.current;
+    if (!world || !el) return;
+    const rect = el.getBoundingClientRect();
+    const anchor = clampMenuAnchor(
+      { x: e.clientX - rect.left, y: e.clientY - rect.top },
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: MENU_W, height: MENU_H },
+      { gutter: MENU_GUTTER, topInset: BAR_H },
+    );
+    setMenu({ screenX: anchor.x, screenY: anchor.y, world });
+  };
+
+  // F7: spawn a terminal at the FROZEN double-click world point (NOT recomputed —
+  // F7-D3), offset so the draggable HEADER lands under the cursor (F7-D4: x left by
+  // HEADER_H, y up by half the header — both in world px, zoom-independent). A
+  // fresh uuid for both id + ptyId, default node size; appended last so it is
+  // highest under F4's insertion order (F7-D6). Then close the menu.
+  const spawnTerminal = useCallback((): void => {
+    if (!menu || !canvasId) return;
     const id = crypto.randomUUID();
     dispatchCanvas({
       type: 'addNode',
-      node: { id, canvasId, x: world.x, y: world.y, width: NODE_W, height: NODE_H, ptyId: id },
+      node: {
+        id,
+        canvasId,
+        x: menu.world.x - HEADER_H,
+        y: menu.world.y - HEADER_H / 2,
+        width: NODE_W,
+        height: NODE_H,
+        ptyId: id,
+      },
     });
-  };
+    setMenu(null);
+  }, [menu, canvasId]);
+
+  // F7: Escape dismisses the open menu (the keyboard end-path; AddMenu also handles
+  // Escape while focused, but this covers the case focus has left the menu). Bound
+  // only while a menu is open and cleaned up on close/unmount.
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Escape') closeMenu();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menu, closeMenu]);
 
   // Raise (F4): bring a node to the front on a plain left-button press. The single
   // owner of the raise precedence gate — both dispatch sites below (the node-wrapper
@@ -330,6 +411,21 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           </div>
         ))}
       </div>
+
+      {/* F7 add-menu: a sibling of the world container, AFTER it in DOM, INSIDE the
+          viewport so it positions in viewport CSS space (zIndex:20 — above nodes,
+          below the AppBar's 30). v1 lists one item; the array is built to grow. */}
+      {menu && (
+        <AddMenu
+          x={menu.screenX}
+          y={menu.screenY}
+          channelHue={channelHueValue}
+          onDismiss={closeMenu}
+          items={[
+            { glyph: '>_', label: 'Terminal', sub: 'Claude Code session', onPick: spawnTerminal },
+          ]}
+        />
+      )}
     </div>
   );
 };

@@ -31,7 +31,13 @@ export const isPan = (
 export type CameraCallbacks = {
   /** F2 fill: focal-zoom onto the node under the cursor on Ctrl+click. */
   onCtrlZoomNode?: (nodeId: NodeId) => void;
-  /** F7 fill: dismiss any open transient (e.g. the add-to-canvas menu) on any pointerdown. */
+  /**
+   * F7 (live): dismiss any open transient (the add-to-canvas menu) on any
+   * pointerdown that is NOT inside the menu. Called at the TOP of the gate before
+   * the pan path and falls through, so the same empty-canvas press that closes the
+   * menu still starts a pan (F7-D7). A press inside the menu is exempted by the
+   * `closest('[data-ui]')` guard.
+   */
   closeMenu?: () => void;
   /**
    * F3 fill: a Shift-pan gesture started (`true`) or ended (`false`). CanvasView
@@ -78,6 +84,14 @@ export const useCamera = (
     const onPointerDown = (e: PointerEvent): void => {
       const { canvasId, camera, scaleFactor, locked, callbacks } = stateRef.current;
       if (!canvasId) return;
+
+      // ── F7 menu-dismiss (top of the gate, BEFORE the pan gate — F7-D7) ────
+      // Any pointerdown that reaches this single choke point dismisses an open
+      // add-menu, EXCEPT a press inside the menu itself (the `data-ui` guard —
+      // F7-D8 already stops those, this is belt-and-braces). Crucially it does
+      // NOT return: it falls through, so an empty-canvas press both closes the
+      // menu AND still starts a pan (and a node/header press still doesn't pan).
+      if (!(e.target as Element | null)?.closest?.('[data-ui]')) callbacks.closeMenu?.();
 
       // ── Shared interaction-precedence gate (X-1/X-2) ──────────────────────
       // The fixed order `lock > shift-pan > ctrl-zoom > raise > normal-interact`
@@ -130,10 +144,11 @@ export const useCamera = (
         return;
       }
 
-      // Tier 3 — RAISE (F4 fills): raise the clicked node to the top.
-      // Tier 4 — MENU-DISMISS (F7 fills): callbacks.closeMenu on any pointerdown.
-      // (No handlers exist for these yet — do NOT invent them here. They slot in
-      //  above the normal-interact tier below, in precedence order.)
+      // Tier 3 — RAISE (F4): dispatched from CanvasView's node handlers, not here
+      // (a plain on-node press resolves to `normal` so the wrapper owns the raise).
+      // MENU-DISMISS (F7) runs at the TOP of this handler, before the pan gate, as
+      // a side effect that falls through — it is NOT a precedence tier (it must not
+      // suppress pan), so it is not resolved by `resolveInteraction`.
 
       // Tier 5 — NORMAL-INTERACT: pan only when grabbing empty canvas, using the
       // middle button, or Shift+primary (shift-pan, above) — never a plain press

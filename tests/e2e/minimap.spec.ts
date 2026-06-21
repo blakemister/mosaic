@@ -153,11 +153,12 @@ test('the viewport rect shrinks when the camera zooms in (F5-AC4)', async () => 
   await setCamera(page, canvasId, { panX: 0, panY: 0, zoom: 1 }); // restore
 });
 
-// F5-AC7: the overlay container is click-through (only the box opts in) — a
-// double-click on empty canvas OUTSIDE the box still spawns a terminal. Pan into
-// empty world space first so the whole window is empty canvas, then click the
-// bottom-left (clear of the AppBar at top and the map at bottom-right).
-test('a double-click outside the map box still spawns (overlay is click-through, F5-AC7)', async () => {
+// F5-AC7 (+ F7): the overlay container is click-through (only the box opts in) —
+// a double-click on empty canvas OUTSIDE the box still reaches the canvas, which
+// now opens the F7 add-menu (the double-click no longer spawns directly, F7-D1);
+// picking Terminal spawns. Pan into empty world space first so the whole window is
+// empty canvas, then click the bottom-left (clear of the AppBar and the map box).
+test('a double-click outside the map box reaches the canvas (overlay click-through) → add-menu → spawn (F5-AC7 / F7)', async () => {
   // The container itself is pointer-transparent.
   const containerPE = await page
     .locator('[data-minimap-container]')
@@ -169,6 +170,10 @@ test('a double-click outside the map box still spawns (overlay is click-through,
   const win = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
   // Bottom-left: below the 36px bar, far from the bottom-right map box.
   await page.mouse.dblclick(Math.round(win.w * 0.18), Math.round(win.h * 0.82));
+  const menu = page.locator('[data-add-menu]');
+  await expect(menu).toBeVisible(); // the press reached the canvas through the click-through overlay
+  expect(await nodeCount(page)).toBe(before); // not a direct spawn (F7-2)
+  await menu.locator('[role="menuitem"]').first().click();
   await expect.poll(() => nodeCount(page)).toBe(before + 1);
 
   await setCamera(page, canvasId, { panX: 0, panY: 0, zoom: 1 }); // restore

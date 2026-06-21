@@ -65,13 +65,19 @@ test('control clusters opt back into pointer events (F1-3)', async () => {
   expect(brandPE).toBe('auto');
 });
 
-// F1-3: double-clicking the bar's empty middle region passes through the
-// pointer-transparent glass fill and spawns a node on the canvas beneath.
-test('glass adds no blocking overlay — double-click through the bar spawns a node (F1-3)', async () => {
+// F1-3 (+ F7): double-clicking the bar's empty middle region passes through the
+// pointer-transparent glass fill and reaches the canvas beneath — which now opens
+// the F7 "Add to canvas" menu (the double-click no longer spawns directly, F7-D1).
+// Picking the Terminal item then spawns the node on the canvas underneath the bar.
+test('glass adds no blocking overlay — double-click through the bar opens the add-menu, picking spawns (F1-3 / F7)', async () => {
   const before = await nodeCount();
   const width = await page.evaluate(() => window.innerWidth);
   // The bar's centre is empty (wordmark left, picker right); y within BAR_H=36.
   await page.mouse.dblclick(Math.round(width / 2), 18);
+  const menu = page.locator('[data-add-menu]');
+  await expect(menu).toBeVisible(); // the press passed through the glass fill to the canvas
+  expect(await nodeCount()).toBe(before); // not a direct spawn anymore (F7-2)
+  await menu.locator('[role="menuitem"]').first().click();
   await expect.poll(nodeCount).toBe(before + 1);
 });
 

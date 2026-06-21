@@ -250,6 +250,44 @@ export const fitNodeCamera = (node: NodeRect, viewport: { width: number; height:
   return { panX, panY, zoom };
 };
 
+// ─────────────────────────── menu anchor clamp (F7) ────────────────────────
+
+/** Pin `n` into `[lo, hi]`. Used by the menu-anchor clamp. */
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+/** The viewport / menu sizes the clamp needs, in CSS px. */
+export type Size = { width: number; height: number };
+
+/** Clamp knobs (F7): the edge gutter and the top inset that clears the AppBar. */
+export type ClampMenuOpts = {
+  /** Gutter (CSS px) the menu keeps from every viewport edge. */
+  gutter: number;
+  /** Extra inset off the TOP so the menu never opens under the AppBar (BAR_H). */
+  topInset: number;
+};
+
+/**
+ * Clamp a cursor anchor so a `menu`-sized panel stays fully inside the `viewport`
+ * (F7-D2 / F7-3). Pure, Electron-free, and DPI-agnostic: the anchor is plain
+ * viewport CSS px because the menu is screen-space chrome — it is NEVER scaled by
+ * zoom or shifted by a monitor's physicalOffset (that is reserved for the SPAWN
+ * point, which goes through {@link screenToWorldPoint}; never conflate them).
+ *
+ * x is pinned to `[gutter, viewportW − menuW − gutter]`; y to
+ * `[topInset + gutter, viewportH − menuH − gutter]` so the panel clears the
+ * AppBar overlay along the top and never spills off the right/bottom. The
+ * `Math.max(...)` on each upper bound guards a viewport narrower/shorter than the
+ * menu — it pins to the gutter (the top floor for y) rather than going negative.
+ */
+export const clampMenuAnchor = (cursor: Point, viewport: Size, menu: Size, opts: ClampMenuOpts): Point => {
+  const { gutter, topInset } = opts;
+  const top = topInset + gutter;
+  return {
+    x: clamp(cursor.x, gutter, Math.max(gutter, viewport.width - menu.width - gutter)),
+    y: clamp(cursor.y, top, Math.max(top, viewport.height - menu.height - gutter)),
+  };
+};
+
 // ─────────────────────────── fit-to-box projection ─────────────────────────
 
 /** A monitor's position within a preview box (CSS px), for the launch-screen map. */

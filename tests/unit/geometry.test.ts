@@ -8,6 +8,7 @@ import {
   layoutMonitors,
   fitNodeCamera,
   fitWorldRects,
+  clampMenuAnchor,
 } from '../../src/shared/geometry';
 import type { Bounds, DisplayInput, FitNodeOpts, NodeRect, WorldRect } from '../../src/shared/geometry';
 
@@ -823,5 +824,157 @@ describe('fitWorldRects', () => {
     expect(pM.left).toBeCloseTo(offsetX + (2920 - 1000) * scale, 9); // 1920 world px right of A's left
     expect(pM.width).toBeCloseTo(1920 * scale, 9); // 1536 DIP × 1.25 = 1920 physical, == A's width
     expect(pM.height).toBeCloseTo(1350 * scale, 9); // 960 DIP × 1.25 = 1200? height here is 1080×1.25=1350
+  });
+});
+
+// ── clampMenuAnchor (F7 add-menu anchor) ─────────────────────────────────────
+
+describe('clampMenuAnchor (F7-3)', () => {
+  // The real F7 knobs: 8px gutter, BAR_H=36 top inset. The menu box is the v1
+  // MENU_W×MENU_H (222×96) unless a case overrides it.
+  const GUTTER = 8;
+  const BAR_H = 36;
+  const opts = { gutter: GUTTER, topInset: BAR_H };
+  const MENU = { width: 222, height: 96 };
+  const VIEW = { width: 1600, height: 900 };
+
+  it('passes a cursor comfortably inside the box through unchanged', () => {
+    // 600/400 is well within [8, 1600−222−8]=[8,1370] × [44, 900−96−8]=[44,796].
+    expect(clampMenuAnchor({ x: 600, y: 400 }, VIEW, MENU, opts)).toEqual({ x: 600, y: 400 });
+  });
+
+  it('nudges a right-edge cursor in by exactly viewportW − menuW − gutter (F7-3)', () => {
+    // Cursor past the right limit → pinned to 1600 − 222 − 8 = 1370.
+    const a = clampMenuAnchor({ x: 1590, y: 400 }, VIEW, MENU, opts);
+    expect(a.x).toBe(1600 - 222 - 8); // 1370 — panel's right edge = 1370+222 = 1592 < 1600−8
+    expect(a.x + MENU.width).toBeLessThanOrEqual(VIEW.width - GUTTER);
+  });
+
+  it('nudges a bottom-edge cursor up by exactly viewportH − menuH − gutter (F7-3)', () => {
+    const a = clampMenuAnchor({ x: 600, y: 895 }, VIEW, MENU, opts);
+    expect(a.y).toBe(900 - 96 - 8); // 796
+    expect(a.y + MENU.height).toBeLessThanOrEqual(VIEW.height - GUTTER);
+  });
+
+  it('floors the LEFT/TOP at the gutter and the AppBar inset (F7-3)', () => {
+    // A near-top-left cursor: x floors at the 8px gutter; y floors at BAR_H+8 = 44
+    // (NOT 8) so the panel clears the AppBar overlay and never opens under it.
+    const a = clampMenuAnchor({ x: 0, y: 0 }, VIEW, MENU, opts);
+    expect(a.x).toBe(GUTTER); // 8
+    expect(a.y).toBe(BAR_H + GUTTER); // 44
+  });
+
+  it('a near-top double-click yields y ≥ BAR_H + gutter (clears the bar — F7-3)', () => {
+    const a = clampMenuAnchor({ x: 600, y: 10 }, VIEW, MENU, opts);
+    expect(a.y).toBeGreaterThanOrEqual(BAR_H + GUTTER); // never under the bar
+    expect(a.y).toBe(BAR_H + GUTTER);
+  });
+
+  it('degenerate viewport NARROWER than the menu pins x to the gutter, not negative (Math.max branch)', () => {
+    // viewportW (180) − menuW (222) − gutter (8) = −50 → Math.max(gutter, −50)=8.
+    const a = clampMenuAnchor({ x: 100, y: 400 }, { width: 180, height: 900 }, MENU, opts);
+    expect(a.x).toBe(GUTTER); // pinned to the gutter, NOT −50
+    expect(a.x).toBeGreaterThanOrEqual(0);
+  });
+
+  it('degenerate viewport SHORTER than the menu pins y to the top floor, not negative (Math.max branch)', () => {
+    // viewportH (90) − menuH (96) − gutter (8) = −14 → Math.max(BAR_H+gutter, −14)=44.
+    const a = clampMenuAnchor({ x: 600, y: 50 }, { width: 1600, height: 90 }, MENU, opts);
+    expect(a.y).toBe(BAR_H + GUTTER); // pinned to the top floor (44), NOT −14
+    expect(a.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([
+    // cursor, viewport, expected — table over positions × viewport sizes (F7-3).
+    { name: 'inside', cursor: { x: 300, y: 300 }, view: { width: 1280, height: 720 }, expected: { x: 300, y: 300 } },
+    { name: 'right overflow', cursor: { x: 1270, y: 300 }, view: { width: 1280, height: 720 }, expected: { x: 1280 - 222 - 8, y: 300 } },
+    { name: 'bottom overflow', cursor: { x: 300, y: 715 }, view: { width: 1280, height: 720 }, expected: { x: 300, y: 720 - 96 - 8 } },
+    { name: 'top-left corner', cursor: { x: 2, y: 2 }, view: { width: 1280, height: 720 }, expected: { x: 8, y: 44 } },
+    { name: 'bottom-right corner', cursor: { x: 1279, y: 719 }, view: { width: 1280, height: 720 }, expected: { x: 1280 - 222 - 8, y: 720 - 96 - 8 } },
+  ])('table: $name', ({ cursor, view, expected }) => {
+    expect(clampMenuAnchor(cursor, view, MENU, opts)).toEqual(expected);
+  });
+
+  it('the clamped panel box is FULLY inside the viewport for any cursor (sweep)', () => {
+    const view = { width: 1000, height: 700 };
+    for (let cx = -50; cx <= 1050; cx += 137) {
+      for (let cy = -50; cy <= 750; cy += 113) {
+        const a = clampMenuAnchor({ x: cx, y: cy }, view, MENU, opts);
+        expect(a.x).toBeGreaterThanOrEqual(GUTTER);
+        expect(a.y).toBeGreaterThanOrEqual(BAR_H + GUTTER);
+        expect(a.x + MENU.width).toBeLessThanOrEqual(view.width - GUTTER + 1e-9);
+        expect(a.y + MENU.height).toBeLessThanOrEqual(view.height - GUTTER + 1e-9);
+      }
+    }
+  });
+});
+
+// ── F7 spawn point: frozen DPI-aware world point + title-bar-under-cursor offset ─
+
+describe('F7 spawn point: screenToWorldPoint + F7-D4 header offset (F7-4 / F7-6)', () => {
+  // Mosaic's real node header height (CanvasView HEADER_H). The spawned node is
+  // placed so its draggable header lands UNDER the cursor: x left by HEADER_H, y up
+  // by HEADER_H/2 — both in WORLD px, so the offset is identical at every zoom.
+  const HEADER_H = 26;
+
+  /**
+   * The full F7 spawn pipeline, exactly as CanvasView assembles it: the DPI-aware
+   * REAL world point from screenToWorldPoint (NOT the mockup's naive
+   * screen÷zoom), then the F7-D4 header offset. Asserting this end-to-end with
+   * ABSOLUTES is the load-bearing X-4 guard (lessons #1) — a round-trip alone, or
+   * the naive transform, would silently pass at sf=1/offset=0/zoom=1.
+   */
+  const spawnXY = (screen: { x: number; y: number }, camera: { panX: number; panY: number; zoom: number }, offset: { x: number; y: number }, sf: number) => {
+    const world = screenToWorldPoint(screen, camera, offset, sf);
+    return { x: world.x - HEADER_H, y: world.y - HEADER_H / 2 };
+  };
+
+  it.each([
+    { sf: 1, off: { x: 0, y: 0 } },
+    { sf: 1, off: { x: 1920, y: 120 } },
+    { sf: 1.25, off: { x: 0, y: 0 } },
+    { sf: 1.25, off: { x: 1920, y: 120 } },
+  ])('spawns at world(screen) − header offset, ABSOLUTE (sf=$sf) — F7-4/F7-6', ({ sf, off }) => {
+    const camera = { panX: 40, panY: 20, zoom: 2 }; // zoom ≠ 1
+    const screen = { x: 800, y: 450 };
+    // Hand-computed world: x = (800·sf + off.x)/2 + 40 ; y = (450·sf + off.y)/2 + 20.
+    const expectedWorldX = (screen.x * sf + off.x) / camera.zoom + camera.panX;
+    const expectedWorldY = (screen.y * sf + off.y) / camera.zoom + camera.panY;
+    const got = spawnXY(screen, camera, off, sf);
+    expect(got.x).toBeCloseTo(expectedWorldX - HEADER_H, 6);
+    expect(got.y).toBeCloseTo(expectedWorldY - HEADER_H / 2, 6);
+    // And it must NOT equal the mockup's naive (no sf, no offset) transform whenever
+    // sf≠1 or offset≠0 — proving the DPI-aware path is used (Cross-Cutting §4).
+    if (sf !== 1 || off.x !== 0 || off.y !== 0) {
+      const naiveWorldX = screen.x / camera.zoom + camera.panX;
+      expect(got.x).not.toBeCloseTo(naiveWorldX - HEADER_H, 3);
+    }
+  });
+
+  it('absolute spawn with zoom≠1 AND sf≠1 AND offset≠0 (hand-computed, the X-4 guard)', () => {
+    // sf 1.25, offset {1920, 240}, zoom 2, pan {40,20}, screen (800, 450).
+    // world.x = (800·1.25 + 1920)/2 + 40 = (1000 + 1920)/2 + 40 = 1460 + 40 = 1500.
+    // world.y = (450·1.25 + 240)/2 + 20 = (562.5 + 240)/2 + 20 = 401.25 + 20 = 421.25.
+    const got = spawnXY({ x: 800, y: 450 }, { panX: 40, panY: 20, zoom: 2 }, { x: 1920, y: 240 }, 1.25);
+    expect(got.x).toBeCloseTo(1500 - HEADER_H, 6); // 1474
+    expect(got.y).toBeCloseTo(421.25 - HEADER_H / 2, 6); // 408.25
+  });
+
+  it('the header offset is identical at zoom ∈ {0.5, 1, 2} (world-space offset — F7-6)', () => {
+    // Freeze the WORLD point; the offset is a fixed world-px delta from it, so the
+    // spawned x/y are the same regardless of the camera zoom at pick time.
+    const world = { x: 1000, y: 600 };
+    const offsetX = world.x - HEADER_H;
+    const offsetY = world.y - HEADER_H / 2;
+    expect(offsetX).toBe(974);
+    expect(offsetY).toBe(587);
+    // Re-derive via the pipeline at three zooms but the SAME frozen world point.
+    for (const zoom of [0.5, 1, 2]) {
+      // Choose a screen point that maps to `world` at this zoom (sf 1, offset 0).
+      const screen = { x: (world.x - 0) * zoom, y: (world.y - 0) * zoom };
+      const got = spawnXY(screen, { panX: 0, panY: 0, zoom }, { x: 0, y: 0 }, 1);
+      expect(got.x).toBeCloseTo(offsetX, 6);
+      expect(got.y).toBeCloseTo(offsetY, 6);
+    }
   });
 });
