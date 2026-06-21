@@ -195,6 +195,61 @@ export const screenToWorldPoint = (
   y: (screen.y * scaleFactor + physicalOffset.y) / camera.zoom + camera.panY,
 });
 
+// ───────────────────────────── focal zoom (F2) ─────────────────────────────
+
+/** A node rectangle in world (physical-px) space — what {@link fitNodeCamera} frames. */
+export type NodeRect = { x: number; y: number; width: number; height: number };
+
+/** Inputs that shape the fit: the top bar inset + margin, the zoom clamp, and
+ *  this window's physical offset + DPI scale (so the math matches the render). */
+export type FitNodeOpts = {
+  /** CSS-px height the AppBar overlay steals off the TOP of the window (BAR_H). */
+  topInset: number;
+  /** Fractional slack around the node (0.1 ⇒ fit to 90% of the available box). */
+  margin: number;
+  /** Zoom clamp — MIN_ZOOM. */
+  minZoom: number;
+  /** Zoom clamp — MAX_ZOOM. */
+  maxZoom: number;
+  /** This monitor's physical offset within its canvas group (physical px). */
+  physicalOffset: Point;
+  /** This monitor's DPI scale (world is physical px, the viewport is CSS px). */
+  scaleFactor: number;
+};
+
+/**
+ * The {@link Camera} that frames `node` to fill the AVAILABLE viewport (the
+ * window minus the {@link FitNodeOpts.topInset} bar along the top) with the given
+ * margin, centered. Pure and Electron-free, so it is unit-tested like the rest of
+ * this module (F2).
+ *
+ * World is PHYSICAL px (see {@link worldContainerTransform}), so the CSS-px
+ * `viewport` is multiplied by `scaleFactor` to get the available box in physical
+ * px — exactly as `onWheel` scales a CSS-px cursor coord. The zoom is the binding
+ * (smaller) axis fit, clamped to `[minZoom, maxZoom]`. The pan is solved so the
+ * node's world-space center lands at the center of the AVAILABLE box: it is the
+ * inverse of {@link screenToWorldPoint} at that center pixel, accounting for the
+ * `topInset` (the available box starts `topInset` CSS px down the window) and this
+ * monitor's `physicalOffset`.
+ */
+export const fitNodeCamera = (node: NodeRect, viewport: { width: number; height: number }, opts: FitNodeOpts): Camera => {
+  const { topInset, margin, minZoom, maxZoom, physicalOffset, scaleFactor } = opts;
+  // Available viewport in PHYSICAL px (world units): full width, height minus bar.
+  const availW = viewport.width * scaleFactor;
+  const availH = (viewport.height - topInset) * scaleFactor;
+  const m = 1 + margin;
+  const zoom = Math.min(maxZoom, Math.max(minZoom, Math.min(availW / (node.width * m), availH / (node.height * m))));
+  // The available box's center in this window's CSS px: horizontally the window
+  // center; vertically the center of the region BELOW the bar.
+  const centerCssX = viewport.width / 2;
+  const centerCssY = topInset + (viewport.height - topInset) / 2;
+  // Invert screenToWorldPoint at that center pixel so it resolves to the node
+  // center: world = (cssCenter·sf + offset) / zoom + pan ⇒ pan = nodeCenter − that.
+  const panX = node.x + node.width / 2 - (centerCssX * scaleFactor + physicalOffset.x) / zoom;
+  const panY = node.y + node.height / 2 - (centerCssY * scaleFactor + physicalOffset.y) / zoom;
+  return { panX, panY, zoom };
+};
+
 // ───────────────────────────── monitor map (launch) ────────────────────────
 
 /** A monitor's position within a preview box (CSS px), for the launch-screen map. */

@@ -9,14 +9,22 @@ import {
   useState,
 } from 'react';
 import { DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
-import { screenToWorldPoint, worldContainerTransform, type Point } from '@shared/geometry';
+import { fitNodeCamera, screenToWorldPoint, worldContainerTransform, type Camera, type Point } from '@shared/geometry';
+import { BAR_H } from '../styles/theme';
 import { dispatchCanvas, useCanvasStore } from '../store';
 import { useCamera } from './useCamera';
+import { useCameraAnimation } from './useCameraAnimation';
 import { TerminalPane } from '../terminal/TerminalPane';
 
 const NODE_W = 800;
 const NODE_H = 480;
 const HEADER_H = 26;
+// Focal-zoom clamp + framing (F2). Mirrors useCamera's MIN/MAX_ZOOM; the margin
+// leaves a small breathing gutter so the framed node isn't edge-to-edge.
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 8;
+const FIT_MARGIN = 0.08;
+const GRID_CELL = 24;
 
 /**
  * The infinite-canvas view for one window. Renders the world container at the
@@ -29,6 +37,10 @@ const HEADER_H = 26;
 export const CanvasView = ({ displayId }: { displayId: string }) => {
   const scene = useCanvasStore((s) => s.scene);
   const containerRef = useRef<HTMLDivElement>(null);
+  // The world container (the transformed child holding every node). F2 writes its
+  // `transform` directly each animation frame so the focal zoom runs locally with
+  // no per-frame setCamera / React re-render (D4).
+  const worldRef = useRef<HTMLDivElement>(null);
 
   const view = useMemo(() => viewForDisplay(scene, displayId), [scene, displayId]);
   const canvasId = view?.canvasId;
@@ -44,15 +56,11 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   // cleared on every gesture end-path.
   const [shiftPanning, setShiftPanning] = useState(false);
 
-  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor, locked, {
-    onShiftPanChange: setShiftPanning,
-  });
-
-  // Native (window-level) drag listeners read the live transform + this window's
-  // nodes through a ref, so they never rebind or use a stale offset mid-drag.
-  const stateRef = useRef({ camera, physicalOffset, scaleFactor, nodes });
+  // Native (window-level) drag listeners + the F2 focal-zoom callbacks read the
+  // live view through a ref, so they never rebind or use a stale offset mid-drag.
+  const stateRef = useRef({ canvasId, camera, physicalOffset, scaleFactor, nodes });
   useEffect(() => {
-    stateRef.current = { camera, physicalOffset, scaleFactor, nodes };
+    stateRef.current = { canvasId, camera, physicalOffset, scaleFactor, nodes };
   });
 
   // Camera snapshot/restore on the lock transition (D1/D3), renderer-side so
@@ -88,6 +96,65 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     return screenToWorldPoint({ x: clientX - rect.left, y: clientY - rect.top }, camera, physicalOffset, scaleFactor);
   }, []);
 
+  // F2 ctrl-zoom: the rAF camera tween. applyFrame writes the world container
+  // transform + grid background-position straight to the DOM each frame (no
+  // setCamera, no re-render); commit dispatches the ONE final setCamera that
+  // snaps every window of the canvas to the fit frame (D3/D4). Both derive their
+  // geometry from worldContainerTransform exactly as the render below does, so the
+  // animated frames are pixel-identical to the eventual store-driven render.
+  const applyFrame = useCallback((c: Camera): void => {
+    const { physicalOffset, scaleFactor } = stateRef.current;
+    const world = worldRef.current;
+    const view = containerRef.current;
+    const t = worldContainerTransform(c, physicalOffset, scaleFactor);
+    if (world) world.style.transform = `translate(${t.translateX}px, ${t.translateY}px) scale(${t.scale})`;
+    if (view) {
+      const cell = (GRID_CELL * c.zoom) / scaleFactor;
+      view.style.backgroundSize = `${cell}px ${cell}px`;
+      view.style.backgroundPosition = `${(-c.panX * c.zoom - physicalOffset.x) / scaleFactor}px ${(-c.panY * c.zoom - physicalOffset.y) / scaleFactor}px`;
+    }
+  }, []);
+
+  const commit = useCallback((c: Camera): void => {
+    const { canvasId } = stateRef.current;
+    if (canvasId) dispatchCanvas({ type: 'setCamera', canvasId, camera: c });
+  }, []);
+
+  const cameraAnimation = useCameraAnimation({ applyFrame, commit });
+
+  // A wheel/pan/external setCamera while the tween is in flight moves the camera
+  // out from under it — cancel so the user's input wins, not the abandoned fit
+  // target (F2-A8). The store `camera` changing on a frame the animation did NOT
+  // commit means a competing change arrived; cancel any in-flight tween. (During
+  // the tween itself only refs move, so `camera` is unchanged until the final
+  // commit, which is harmless to "cancel" — cancel() is idempotent and the loop
+  // has already cleared itself.)
+  useEffect(() => {
+    cameraAnimation.cancel();
+  }, [camera, cameraAnimation]);
+
+  const onCtrlZoomNode = useCallback(
+    (nodeId: string): void => {
+      const { nodes, physicalOffset, scaleFactor, camera } = stateRef.current;
+      const node = nodes.find((n) => n.id === nodeId);
+      if (!node) return;
+      const target = fitNodeCamera(
+        { x: node.x, y: node.y, width: node.width, height: node.height },
+        { width: window.innerWidth, height: window.innerHeight },
+        { topInset: BAR_H, margin: FIT_MARGIN, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, physicalOffset, scaleFactor },
+      );
+      // Animate from the LIVE camera (reads the ref, so a mid-flight retarget
+      // starts from where the running tween currently is — no jump, F2-A7).
+      cameraAnimation.animateTo(camera, target);
+    },
+    [cameraAnimation],
+  );
+
+  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor, locked, {
+    onShiftPanChange: setShiftPanning,
+    onCtrlZoomNode,
+  });
+
   const onDoubleClick = (e: ReactMouseEvent): void => {
     // Lock (D5): spawn is a viewport mutation — suppressed while locked.
     if (locked || e.target !== e.currentTarget || !canvasId) return;
@@ -108,10 +175,13 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   // window starts driving on the next pointer move with no round-trip wait.
   const startDrag = (e: ReactPointerEvent, node: CanvasNode): void => {
     // Shift = pan the canvas, not drag the node (F3, precedence shift-pan > raise
-    // > normal). Return BEFORE stopPropagation so a Shift-press on a header falls
-    // through to useCamera's capture-phase container listener, which owns the pan.
-    // A single, easily-vetoable guard — a higher-precedence lock stream wraps it.
-    if (e.shiftKey) return;
+    // > normal). Ctrl = focal-zoom the node (F2, ctrl-zoom > raise > normal).
+    // Return BEFORE stopPropagation in either case so the modified header press
+    // falls through to useCamera's capture-phase container listener, which owns
+    // both gestures. Single, easily-vetoable guards — a higher-precedence lock
+    // stream wraps them. (Order: shift-pan ranks above ctrl-zoom, but each just
+    // bails here; the shared precedence policy decides the winner in the gate.)
+    if (e.shiftKey || e.ctrlKey) return;
     e.stopPropagation();
     // Lock (D5): node drag is a viewport mutation — suppressed while locked.
     if (locked) return;
@@ -211,6 +281,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   return (
     <div ref={containerRef} style={viewport} onDoubleClick={onDoubleClick}>
       <div
+        ref={worldRef}
         style={{
           position: 'absolute',
           left: 0,

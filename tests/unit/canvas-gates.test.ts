@@ -10,9 +10,10 @@ import {
  * The shared pointer-interaction precedence policy (X-1/X-2): the ONE ordering
  * the whole app obeys, `lock > shift-pan > ctrl-zoom > raise > normal-interact`.
  * F6 owns the skeleton and implements the `lock` (top) and `normal` (bottom)
- * tiers; F3 activates `shift-pan`; ctrl-zoom (F2) and raise (F4) stay dormant
- * until they land. These tests pin BOTH the fixed order and the tier-resolution
- * behavior so a later feature can't silently reorder, drop, or re-activate a tier.
+ * tiers; F3 activates `shift-pan`; F2 activates `ctrl-zoom`; raise (F4) stays
+ * dormant until it lands. These tests pin BOTH the fixed order and the
+ * tier-resolution behavior so a later feature can't silently reorder, drop, or
+ * re-activate a tier.
  */
 describe('interaction precedence policy', () => {
   it('declares the fixed precedence order, lock first and normal last', () => {
@@ -47,11 +48,32 @@ describe('interaction precedence policy', () => {
     expect(resolveInteraction({ locked: false, shiftKey: true, primaryButton: false })).toBe('normal');
   });
 
-  it('falls through to normal-interact for a plain or Ctrl pointerdown (ctrl-zoom/raise still dormant)', () => {
+  it('resolves an unlocked Ctrl + primary pointerdown ON A NODE to ctrl-zoom (F2 active)', () => {
+    // F2 is live: Ctrl + primary press on a node flies + fits the camera to it.
+    expect(resolveInteraction({ locked: false, ctrlKey: true, primaryButton: true, onNode: true })).toBe('ctrl-zoom');
+    // primaryButton defaults to true when the caller carries no button info.
+    expect(resolveInteraction({ locked: false, ctrlKey: true, onNode: true })).toBe('ctrl-zoom');
+  });
+
+  it('Ctrl-zoom requires BOTH a node hit and the primary button', () => {
+    // Ctrl on EMPTY canvas (no node) is left to normal pan — not a zoom.
+    expect(resolveInteraction({ locked: false, ctrlKey: true, primaryButton: true })).toBe('normal');
+    // Ctrl + RIGHT-click on a node is NOT a zoom (mirrors Shift+right is not a pan).
+    expect(resolveInteraction({ locked: false, ctrlKey: true, primaryButton: false, onNode: true })).toBe('normal');
+  });
+
+  it('shift-pan outranks ctrl-zoom: Ctrl+Shift+primary on a node resolves to shift-pan', () => {
+    // Precedence: lock > shift-pan > ctrl-zoom > raise > normal. With both
+    // modifiers held, the higher tier (shift-pan) wins.
+    expect(
+      resolveInteraction({ locked: false, shiftKey: true, ctrlKey: true, primaryButton: true, onNode: true }),
+    ).toBe('shift-pan');
+  });
+
+  it('falls through to normal-interact for a plain pointerdown (raise still dormant)', () => {
     expect(resolveInteraction({ locked: false })).toBe('normal');
-    // ctrl-zoom (F2) and raise (F4) are inert until they land, so an unlocked
-    // Ctrl / on-node pointerdown without Shift is still `normal`.
-    expect(resolveInteraction({ locked: false, ctrlKey: true })).toBe('normal');
+    // raise (F4) is inert until it lands, so an unlocked plain on-node press is
+    // still `normal` (no Ctrl/Shift modifier to claim a higher tier).
     expect(resolveInteraction({ locked: false, onNode: true })).toBe('normal');
     expect(resolveInteraction({ locked: false, primaryButton: true })).toBe('normal');
   });
@@ -75,6 +97,8 @@ describe('interaction precedence policy', () => {
       { locked: false },
       { locked: false, shiftKey: true, primaryButton: true },
       { locked: false, shiftKey: true, primaryButton: false },
+      { locked: false, ctrlKey: true, primaryButton: true, onNode: true },
+      { locked: false, ctrlKey: true, primaryButton: true },
       { locked: false, shiftKey: true, ctrlKey: true, onNode: true },
     ];
     for (const input of inputs) {

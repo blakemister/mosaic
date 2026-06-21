@@ -82,10 +82,19 @@ export const useCamera = (
       // ── Shared interaction-precedence gate (X-1/X-2) ──────────────────────
       // The fixed order `lock > shift-pan > ctrl-zoom > raise > normal-interact`
       // is resolved by the ONE pure policy in @shared/interaction; the gate acts
-      // on the winning tier. Live tiers: `lock` (top), `shift-pan` (F3), and
-      // `normal` (bottom); F2/F4 fill ctrl-zoom/raise by widening that policy.
+      // on the winning tier. Live tiers: `lock` (top), `shift-pan` (F3),
+      // `ctrl-zoom` (F2), and `normal` (bottom); F4 fills raise by widening that
+      // policy. The node under the press (if any) is resolved once here, in the
+      // capture phase, so it beats xterm + the header's stopPropagation (F2 D1).
       const primaryButton = e.button === 0;
-      const tier = resolveInteraction({ locked, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, primaryButton });
+      const nodeEl = (e.target as HTMLElement | null)?.closest?.('[data-node-id]') ?? null;
+      const tier = resolveInteraction({
+        locked,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        primaryButton,
+        onNode: nodeEl !== null,
+      });
 
       // Tier 0 — LOCK (F6, top of the order). When locked the workspace is a
       // fixed "default desktop": every viewport mutation is suppressed. Bail
@@ -106,8 +115,21 @@ export const useCamera = (
         e.stopPropagation();
       }
 
-      // Tier 2 — CTRL-ZOOM (F2 fills): focal-zoom the node under the cursor via
-      //          callbacks.onCtrlZoomNode.
+      // Tier 2 — CTRL-ZOOM (F2): Ctrl + primary press on a node flies the camera
+      // to fit that node. The capture phase + stopPropagation here keep xterm and
+      // the header from also acting on the press (no typing, no selection, no
+      // header drag — D1/D2). Resolve the node id from the ancestor matched above
+      // and hand it to CanvasView's onCtrlZoomNode; then bail before the pan gate.
+      if (tier === 'ctrl-zoom') {
+        const nodeId = nodeEl?.getAttribute('data-node-id');
+        if (nodeId) {
+          e.preventDefault();
+          e.stopPropagation();
+          callbacks.onCtrlZoomNode?.(nodeId);
+        }
+        return;
+      }
+
       // Tier 3 — RAISE (F4 fills): raise the clicked node to the top.
       // Tier 4 — MENU-DISMISS (F7 fills): callbacks.closeMenu on any pointerdown.
       // (No handlers exist for these yet — do NOT invent them here. They slot in

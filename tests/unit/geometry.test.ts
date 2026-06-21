@@ -6,8 +6,9 @@ import {
   screenToWorldPoint,
   groupByCanvas,
   layoutMonitors,
+  fitNodeCamera,
 } from '../../src/shared/geometry';
-import type { Bounds, DisplayInput } from '../../src/shared/geometry';
+import type { Bounds, DisplayInput, FitNodeOpts, NodeRect } from '../../src/shared/geometry';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -536,6 +537,114 @@ describe('worldContainerTransform / screenToWorldPoint (render transform)', () =
     expect(worldFromB).toEqual({ x: 1970, y: 300 });
     expect(worldFromB.x - worldFromA.x).toBe(50); // exactly the bezel, nothing more
     expect(worldFromB.y).toBe(worldFromA.y); // no vertical drift across the seam
+  });
+});
+
+// ── fitNodeCamera (F2 focal zoom) ───────────────────────────────────────────
+
+describe('fitNodeCamera', () => {
+  // The seeded terminal size today (CanvasView NODE_W/NODE_H); world is physical px.
+  const NODE_W = 800;
+  const NODE_H = 480;
+  const BAR_H = 36; // the AppBar overlay along the top (theme.ts)
+  const node = (x: number, y: number, width = NODE_W, height = NODE_H): NodeRect => ({ x, y, width, height });
+  // A standard fit: bar inset, no margin (so the binding axis fills exactly), the
+  // real clamp. physicalOffset/scaleFactor are overridden per case.
+  const opts = (over: Partial<FitNodeOpts> = {}): FitNodeOpts => ({
+    topInset: BAR_H,
+    margin: 0,
+    minZoom: 0.1,
+    maxZoom: 8,
+    physicalOffset: { x: 0, y: 0 },
+    scaleFactor: 1,
+    ...over,
+  });
+
+  it('zoom fits the binding (smaller-fit) dimension to the available viewport — F2-A1', () => {
+    // 1920×1080 window, 36px bar → avail 1920×1044 physical px (sf 1, margin 0).
+    // width fit = 1920/800 = 2.4 ; height fit = 1044/480 = 2.175 → height binds.
+    const cam = fitNodeCamera(node(0, 0), { width: 1920, height: 1080 }, opts());
+    expect(cam.zoom).toBeCloseTo(1044 / 480, 9); // 2.175 — never the looser 2.4
+  });
+
+  it('clamps a giant node to MIN_ZOOM 0.1 (never below) — F2-A1', () => {
+    // A node far larger than the viewport would want zoom ≪ 0.1; it clamps to 0.1.
+    const cam = fitNodeCamera(node(0, 0, 100_000, 100_000), { width: 1920, height: 1080 }, opts());
+    expect(cam.zoom).toBe(0.1);
+  });
+
+  it('clamps a tiny node to MAX_ZOOM 8 (never above) — F2-A1', () => {
+    // A 1×1 node would want an enormous zoom; it clamps to the 8 cap.
+    const cam = fitNodeCamera(node(0, 0, 1, 1), { width: 1920, height: 1080 }, opts());
+    expect(cam.zoom).toBe(8);
+  });
+
+  it('honors the margin (fits to 1/(1+margin) of the available box)', () => {
+    const m = 0.25;
+    const cam = fitNodeCamera(node(0, 0), { width: 1920, height: 1080 }, opts({ margin: m }));
+    // height still binds: 1044 / (480 · 1.25) = 1.74.
+    expect(cam.zoom).toBeCloseTo(1044 / (480 * (1 + m)), 9);
+  });
+
+  // The LOAD-BEARING test (F2-A2): the result camera must place the node's world
+  // center at the center of the AVAILABLE viewport. Asserted by feeding the camera
+  // back through screenToWorldPoint at the available-viewport center pixel and
+  // checking it lands on the node center — over scaleFactor ∈ {1, 1.25} and
+  // physicalOffset ∈ {0, 1920}, with zoom ≠ 1. Per lessons #1 a round-trip alone
+  // can hide a shared error, so the absolute-camera case below pins it too.
+  it.each([
+    { sf: 1, off: 0 },
+    { sf: 1, off: 1920 },
+    { sf: 1.25, off: 0 },
+    { sf: 1.25, off: 1920 },
+  ])('centers the node in the available viewport (sf=$sf, offset=$off) — F2-A2', ({ sf, off }) => {
+    const n = node(1000, 600); // non-origin node so panX/panY are both non-trivial
+    const viewport = { width: 1600, height: 900 };
+    const physicalOffset = { x: off, y: off };
+    const cam = fitNodeCamera(n, viewport, opts({ scaleFactor: sf, physicalOffset }));
+    expect(cam.zoom).not.toBe(1); // a real fit, not the identity zoom
+
+    // The available-viewport center in CSS px: window center horizontally; the
+    // center of the region BELOW the 36px bar vertically.
+    const centerCss = { x: viewport.width / 2, y: BAR_H + (viewport.height - BAR_H) / 2 };
+    const world = screenToWorldPoint(centerCss, cam, physicalOffset, sf);
+    expect(world.x).toBeCloseTo(n.x + n.width / 2, 6); // 1400
+    expect(world.y).toBeCloseTo(n.y + n.height / 2, 6); // 840
+  });
+
+  it('absolute camera with zoom≠1 AND scaleFactor≠1 AND offset≠0 (the fit-bug guard) — F2-A2', () => {
+    // All of node position, scaleFactor, and physicalOffset non-identity at once,
+    // asserted as hand-computed ABSOLUTES (not a round-trip, which could cancel a
+    // shared error). margin 0; sf 1.25; offset {1920, 240}.
+    const n = node(2000, 1000); // 800×480
+    const viewport = { width: 1600, height: 1000 };
+    const sf = 1.25;
+    const physicalOffset = { x: 1920, y: 240 };
+    const cam = fitNodeCamera(n, viewport, opts({ scaleFactor: sf, physicalOffset }));
+
+    // avail = 1600·1.25 = 2000 wide, (1000−36)·1.25 = 1205 tall.
+    // zoom = min(2000/800, 1205/480) = min(2.5, 2.510416…) = 2.5 (width binds, clamp 0.1..8).
+    expect(cam.zoom).toBeCloseTo(2.5, 9);
+    // centerCssX = 800 ; panX = 2000 + 400 − (800·1.25 + 1920)/2.5 = 2400 − 1168 = 1232.
+    expect(cam.panX).toBeCloseTo(1232, 6);
+    // centerCssY = 36 + (1000−36)/2 = 36 + 482 = 518 ;
+    // panY = 1000 + 240 − (518·1.25 + 240)/2.5 = 1240 − 355 = 885.
+    expect(cam.panY).toBeCloseTo(885, 6);
+  });
+
+  it('the top inset pushes the node center BELOW the raw window center (panY differs)', () => {
+    // Same node + window, only topInset differs. A larger inset shrinks the
+    // available box and moves its vertical center down, so the fit panY changes —
+    // the node sits below the bar region, not at the raw window center.
+    const n = node(0, 0);
+    const viewport = { width: 1920, height: 1080 };
+    const withBar = fitNodeCamera(n, viewport, opts({ topInset: BAR_H }));
+    const noBar = fitNodeCamera(n, viewport, opts({ topInset: 0 }));
+    expect(withBar.panY).not.toBeCloseTo(noBar.panY, 3);
+    // With no inset the binding axis would be height = 1080/480 = 2.25; with the
+    // 36px bar it is 1044/480 = 2.175 — a smaller zoom, proving the inset is applied.
+    expect(noBar.zoom).toBeCloseTo(1080 / 480, 9);
+    expect(withBar.zoom).toBeCloseTo(1044 / 480, 9);
   });
 });
 
