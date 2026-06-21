@@ -123,7 +123,7 @@ export const AddMenu = ({ x, y, items, onDismiss, channelHue }: AddMenuProps) =>
       data-add-menu
       role="menu"
       aria-label="Add to canvas"
-      className="mosaic-glass mosaic-add-menu"
+      className="mosaic-glass"
       style={{ ...styles.panel, left: x, top: y }}
       onPointerDown={stop}
       onKeyDown={onKeyDown}
