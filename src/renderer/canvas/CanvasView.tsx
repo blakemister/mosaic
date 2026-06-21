@@ -6,6 +6,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import { DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
 import { screenToWorldPoint, worldContainerTransform, type Point } from '@shared/geometry';
@@ -37,7 +38,15 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   const nodes = view?.nodes ?? [];
   const locked = scene.locked;
 
-  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor, locked);
+  // F3 shift-pan: while a Shift-pan gesture owns the pointer the viewport cursor
+  // reads `grabbing` (D5). Driven by useCamera through onShiftPanChange so it
+  // survives the per-frame re-renders the pan's setCamera dispatches trigger;
+  // cleared on every gesture end-path.
+  const [shiftPanning, setShiftPanning] = useState(false);
+
+  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor, locked, {
+    onShiftPanChange: setShiftPanning,
+  });
 
   // Native (window-level) drag listeners read the live transform + this window's
   // nodes through a ref, so they never rebind or use a stale offset mid-drag.
@@ -98,6 +107,11 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   // drag (optimistically local, then reconciled by main's echo) so the owning
   // window starts driving on the next pointer move with no round-trip wait.
   const startDrag = (e: ReactPointerEvent, node: CanvasNode): void => {
+    // Shift = pan the canvas, not drag the node (F3, precedence shift-pan > raise
+    // > normal). Return BEFORE stopPropagation so a Shift-press on a header falls
+    // through to useCamera's capture-phase container listener, which owns the pan.
+    // A single, easily-vetoable guard — a higher-precedence lock stream wraps it.
+    if (e.shiftKey) return;
     e.stopPropagation();
     // Lock (D5): node drag is a viewport mutation — suppressed while locked.
     if (locked) return;
@@ -173,8 +187,9 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)',
     backgroundSize: `${gridCell}px ${gridCell}px`,
     backgroundPosition: `${(-camera.panX * camera.zoom - physicalOffset.x) / scaleFactor}px ${(-camera.panY * camera.zoom - physicalOffset.y) / scaleFactor}px`,
-    // Static-desktop affordance: no grab cursor while locked (D5/UX 6).
-    cursor: locked ? 'default' : 'grab',
+    // Static-desktop affordance: no grab cursor while locked (D5/UX 6). A Shift-pan
+    // in progress reads `grabbing` for the gesture's duration (F3 D5).
+    cursor: locked ? 'default' : shiftPanning ? 'grabbing' : 'grab',
   };
 
   // Read-only seam for the DPI-alignment e2e: this window's resolved view + size,

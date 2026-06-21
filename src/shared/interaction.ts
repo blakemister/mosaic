@@ -11,9 +11,10 @@
  *
  * F6 owns this skeleton and implements the `lock` and `normal` tiers. The middle
  * tiers (shift-pan F3, ctrl-zoom F2, raise F4) are declared here in precedence
- * order but inert until their feature lands: with no gesture active a pointerdown
- * falls through to `normal`. When F2/F3/F4 land they flip their tier on by
- * widening this pure function — never by adding a contradictory guard elsewhere.
+ * order; each is inert until its feature lands. When F2/F3/F4 land they flip their
+ * tier on by widening this pure function — never by adding a contradictory guard
+ * elsewhere. F3 (shift-pan) is now live: a Shift + primary pointerdown resolves to
+ * `shift-pan`, which pans the canvas even over a terminal/object.
  */
 
 /** The interaction tiers, highest precedence first. */
@@ -32,24 +33,36 @@ export const INTERACTION_PRECEDENCE: readonly InteractionTier[] = [
 export type InteractionInput = {
   /** The view-lock flag (F6) — when true, lock wins outright. */
   locked: boolean;
-  /** Shift held — reserved for F3 shift-pan (inert until F3 lands). */
+  /** Shift held — drives F3 shift-pan (live). */
   shiftKey?: boolean;
   /** Ctrl held — reserved for F2 ctrl-zoom (inert until F2 lands). */
   ctrlKey?: boolean;
+  /**
+   * The primary (left) mouse button is the one pressed. F3 shift-pan only fires
+   * on the primary button, so Shift+right-click is NOT a pan. Treated as true
+   * when omitted so callers that don't carry button info still resolve sensibly;
+   * the gate always passes it explicitly.
+   */
+  primaryButton?: boolean;
   /** A canvas node was hit (vs empty canvas) — reserved for F2/F4 (inert for now). */
   onNode?: boolean;
 };
 
 /**
  * Resolve a pointerdown to its winning {@link InteractionTier} per the fixed
- * precedence. Pure and total. Today only `lock` (top) and `normal` (bottom) are
- * active; the middle tiers are wired but dormant until F2/F3/F4 enable them, so a
- * non-locked pointerdown always resolves to `normal` for now.
+ * precedence. Pure and total. `lock` (top), `shift-pan` (F3), and `normal`
+ * (bottom) are active; `ctrl-zoom` (F2) and `raise` (F4) remain dormant until
+ * their feature lands, so a Ctrl/plain pointerdown still resolves to `normal`.
  */
 export const resolveInteraction = (input: InteractionInput): InteractionTier => {
   // Tier 0 — LOCK: master gate, wins ahead of every gesture.
   if (input.locked) return 'lock';
-  // Tiers 1–3 (shift-pan / ctrl-zoom / raise) are dormant until F3/F2/F4 land.
+  // Tier 1 — SHIFT-PAN (F3): Shift + primary button pans even over a node.
+  // Defaults `primaryButton` to true so a caller omitting button info (no
+  // resolvable button) still treats a Shift press as a pan; the gate passes it
+  // explicitly, so Shift+right-click (primaryButton:false) is NOT a pan.
+  if (input.shiftKey && (input.primaryButton ?? true)) return 'shift-pan';
+  // Tiers 2–3 (ctrl-zoom / raise) are dormant until F2/F4 land.
   // Tier 4 — NORMAL-INTERACT.
   return 'normal';
 };
