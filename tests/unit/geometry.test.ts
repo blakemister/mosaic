@@ -7,8 +7,9 @@ import {
   groupByCanvas,
   layoutMonitors,
   fitNodeCamera,
+  fitWorldRects,
 } from '../../src/shared/geometry';
-import type { Bounds, DisplayInput, FitNodeOpts, NodeRect } from '../../src/shared/geometry';
+import type { Bounds, DisplayInput, FitNodeOpts, NodeRect, WorldRect } from '../../src/shared/geometry';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -678,5 +679,149 @@ describe('layoutMonitors (launch-screen map)', () => {
     const b = rects.find((r) => r.id === 'b');
     expect(b?.left).toBeCloseTo((a?.left ?? 0) + (a?.width ?? 0), 6); // b sits immediately right of a
     expect(a?.top).toBeCloseTo(b?.top ?? 0, 6); // same row
+  });
+});
+
+// ── fitWorldRects (F5 minimap projection) ────────────────────────────────────
+
+describe('fitWorldRects', () => {
+  /**
+   * A monitor's WORLD outline in the PHYSICAL frame (F5-D6): width is DIP ×
+   * scaleFactor, so a 1536-DIP monitor at 125% is 1920 physical px wide. Built
+   * here so the scaleFactor is load-bearing in producing the fit inputs — exactly
+   * how `minimapRects` derives them from `groupByCanvas`.
+   */
+  const physRect = (id: string, x: number, dipWidth: number, scaleFactor: number, dipHeight = 1080): WorldRect => ({
+    id,
+    x,
+    y: 0,
+    width: dipWidth * scaleFactor,
+    height: dipHeight * scaleFactor,
+  });
+
+  it('empty input → degenerate scale 0; project returns a zero-size rect at the pad corner (guard parity)', () => {
+    const fit = fitWorldRects([], { width: 180, height: 120 }, 6);
+    expect(fit.scale).toBe(0);
+    expect(fit.project({ id: 'x', x: 100, y: 200, width: 50, height: 40 })).toEqual({
+      id: 'x',
+      left: 6,
+      top: 6,
+      width: 0,
+      height: 0,
+    });
+  });
+
+  it('single rect: centered in the padded box with aspect preserved (sf=1, non-zero world origin)', () => {
+    // A lone 1920×1080 monitor at world (1920, 0) — non-zero physicalOffset.
+    const rect = physRect('A', 1920, 1920, 1); // 1920×1080 physical
+    const box = { width: 180, height: 120 };
+    const pad = 6;
+    const fit = fitWorldRects([rect], box, pad);
+    const scale = Math.min((180 - 12) / 1920, (120 - 12) / 1080); // height-bound here
+    expect(fit.scale).toBeCloseTo(scale, 9);
+    const p = fit.project(rect);
+    // ABSOLUTE projected geometry (not a round-trip):
+    expect(p.width).toBeCloseTo(1920 * scale, 9);
+    expect(p.height).toBeCloseTo(1080 * scale, 9);
+    // centered: left = (box.width − spanW·scale)/2; top = (box.height − spanH·scale)/2.
+    expect(p.left).toBeCloseTo((180 - 1920 * scale) / 2, 9);
+    expect(p.top).toBeCloseTo((120 - 1080 * scale) / 2, 9);
+  });
+
+  it('mixed-size world rects share ONE scale — a node and a monitor project with the identical factor (F5-AC1)', () => {
+    // A big monitor outline + a small node marker. Both must use the same scale so
+    // a node at world (x,y) and a monitor edge at the same world point coincide.
+    const monitor = physRect('M', 0, 1536, 1.25); // 1920×1350 physical (1536/960 @125%)
+    const node: WorldRect = { id: 'n', x: 400, y: 300, width: 800, height: 480 };
+    const fit = fitWorldRects([monitor, node], { width: 180, height: 120 }, 6);
+
+    // Derive each rect's effective scale from its projected width — they MUST match.
+    const pm = fit.project(monitor);
+    const pn = fit.project(node);
+    expect(pm.width / monitor.width).toBeCloseTo(fit.scale, 9);
+    expect(pn.width / node.width).toBeCloseTo(fit.scale, 9);
+    expect(pm.width / monitor.width).toBeCloseTo(pn.width / node.width, 9); // no per-rect divergence
+  });
+
+  it('physical-frame correctness: an outline edge and a node both at world x=1920 land at the SAME map px (F5-AC2)', () => {
+    // A 1920@100% (world x 0) + an M at 125% whose PHYSICAL width pushes the next
+    // monitor's left edge to world x=1920 (1536 DIP × 1.25 = 1920). A node sits at
+    // world x=1920 too. If the fit (wrongly) used DIP widths, M would be 1536 wide
+    // and the node at 1920 would NOT line up with M's right edge. With the physical
+    // frame they coincide. Asserted ABSOLUTELY with scaleFactor ∈ {1, 1.25}.
+    const A = physRect('A', 0, 1920, 1); // [0, 1920]
+    const M = physRect('M', 1920, 1536, 1.25); // [1920, 3840] physical (NOT 1536-wide)
+    const node: WorldRect = { id: 'n', x: 1920, y: 0, width: 4, height: 4 };
+    const fit = fitWorldRects([A, M, node], { width: 200, height: 140 }, 6);
+
+    const pA = fit.project(A);
+    const pM = fit.project(M);
+    const pn = fit.project(node);
+
+    // A's right edge, M's left edge, and the node's left edge are the SAME world x
+    // (1920) → the SAME map px. A DIP-frame bug (M width 1536) would break this.
+    expect(pA.left + pA.width).toBeCloseTo(pM.left, 6);
+    expect(pn.left).toBeCloseTo(pM.left, 6);
+    // M's physical width is 1920 (= A's), not 1536 — both project to equal widths.
+    expect(pM.width).toBeCloseTo(pA.width, 6);
+  });
+
+  it('zero-span (all rects collapse to one point) does not divide by zero (|| 1 parity)', () => {
+    const p: WorldRect = { id: 'p', x: 500, y: 500, width: 0, height: 0 };
+    const fit = fitWorldRects([p, { ...p, id: 'q' }], { width: 180, height: 120 }, 6);
+    expect(Number.isFinite(fit.scale)).toBe(true);
+    const proj = fit.project(p);
+    expect(Number.isFinite(proj.left)).toBe(true);
+    expect(Number.isFinite(proj.top)).toBe(true);
+    expect(proj.width).toBe(0);
+    expect(proj.height).toBe(0);
+  });
+
+  it('viewport-in-frame: a viewport rect far from all node/monitor rects still projects fully inside the box (F5-AC6)', () => {
+    // Monitor + node near the origin; a viewport panned far into empty space. The
+    // union fit must keep the viewport entirely within the padded box.
+    const monitor = physRect('A', 0, 1920, 1);
+    const node: WorldRect = { id: 'n', x: 200, y: 200, width: 800, height: 480 };
+    const viewport: WorldRect = { id: '__viewport', x: 50_000, y: -40_000, width: 1920, height: 1080 };
+    const box = { width: 180, height: 120 };
+    const pad = 6;
+    const fit = fitWorldRects([monitor, node, viewport], box, pad);
+    const vp = fit.project(viewport);
+    // Fully inside the box (and within the padded interior on at least the binding
+    // axis); never clipped or off-box.
+    expect(vp.left).toBeGreaterThanOrEqual(-1e-6);
+    expect(vp.top).toBeGreaterThanOrEqual(-1e-6);
+    expect(vp.left + vp.width).toBeLessThanOrEqual(box.width + 1e-6);
+    expect(vp.top + vp.height).toBeLessThanOrEqual(box.height + 1e-6);
+  });
+
+  it('absolute projection with a non-identity world origin AND mixed-DPI widths (scaleFactor 1 and 1.25, offset≠0)', () => {
+    // Two monitors in a row, the second at 125%, both starting at a non-zero world
+    // x (offset≠0). Hand-computed ABSOLUTE map px — a round-trip alone could hide a
+    // wrong-but-invertible scale (lessons #1).
+    const A = physRect('A', 1000, 1920, 1); // world [1000, 2920], h 1080
+    const M = physRect('M', 2920, 1536, 1.25); // world [2920, 4840], h 1350
+    const box = { width: 200, height: 140 };
+    const pad = 6;
+    const fit = fitWorldRects([A, M], box, pad);
+
+    // span: x ∈ [1000, 4840] → 3840 wide ; y ∈ [0, 1350] → 1350 tall.
+    const spanW = 3840;
+    const spanH = 1350;
+    const scale = Math.min((200 - 12) / spanW, (140 - 12) / spanH); // = min(0.0489.., 0.0948..) → width binds
+    expect(fit.scale).toBeCloseTo(scale, 9);
+
+    const offsetX = (200 - spanW * scale) / 2;
+    const offsetY = (140 - spanH * scale) / 2;
+    const pA = fit.project(A);
+    expect(pA.left).toBeCloseTo(offsetX + (1000 - 1000) * scale, 9); // = offsetX (A is the min-x rect)
+    expect(pA.top).toBeCloseTo(offsetY + (0 - 0) * scale, 9);
+    expect(pA.width).toBeCloseTo(1920 * scale, 9);
+    expect(pA.height).toBeCloseTo(1080 * scale, 9);
+
+    const pM = fit.project(M);
+    expect(pM.left).toBeCloseTo(offsetX + (2920 - 1000) * scale, 9); // 1920 world px right of A's left
+    expect(pM.width).toBeCloseTo(1920 * scale, 9); // 1536 DIP × 1.25 = 1920 physical, == A's width
+    expect(pM.height).toBeCloseTo(1350 * scale, 9); // 960 DIP × 1.25 = 1200? height here is 1080×1.25=1350
   });
 });

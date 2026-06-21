@@ -284,6 +284,56 @@ export const layoutMonitors = (
   }));
 };
 
+// ───────────────────────────── minimap fit (F5) ─────────────────────────────
+
+/** A rectangle in WORLD (physical-px) space, the unit {@link fitWorldRects} fits. */
+export type WorldRect = { id: string; x: number; y: number; width: number; height: number };
+
+/**
+ * Fit a set of WORLD-space rects (PHYSICAL px) into a preview `box`, preserving
+ * aspect + relative layout — the minimap's projection (F5). Same shape/role as
+ * {@link layoutMonitors}, but it consumes already-world rects (node rects, monitor
+ * outlines in the physical frame, the viewport rect) instead of DIP bounds, and
+ * returns ONE `scale` + a reusable `project` closure so EVERY rect lands in the
+ * same frame (the load-bearing F5-AC1 requirement — no per-rect scale divergence).
+ *
+ * The math is identical to {@link layoutMonitors} (`geometry.ts`): the world bbox
+ * over all inputs, a single uniform `scale = min((box−2pad)/spanW, …/spanH)`, and
+ * a centering offset. Mirrors its guards: empty input → a degenerate `scale: 0`
+ * frame whose `project` returns a zero-size rect at the box's top-left corner
+ * (`pad`), and the `|| 1` zero-span guard so a single point can't divide by zero.
+ *
+ * Pure / Electron-free, so it unit-tests like the rest of this module.
+ */
+export const fitWorldRects = (
+  rects: WorldRect[],
+  box: { width: number; height: number },
+  pad = 6,
+): { scale: number; project: (r: WorldRect) => MappedRect } => {
+  if (rects.length === 0) {
+    return { scale: 0, project: (r) => ({ id: r.id, left: pad, top: pad, width: 0, height: 0 }) };
+  }
+  const minX = Math.min(...rects.map((r) => r.x));
+  const minY = Math.min(...rects.map((r) => r.y));
+  const maxX = Math.max(...rects.map((r) => r.x + r.width));
+  const maxY = Math.max(...rects.map((r) => r.y + r.height));
+  const spanW = maxX - minX || 1;
+  const spanH = maxY - minY || 1;
+  const scale = Math.min((box.width - 2 * pad) / spanW, (box.height - 2 * pad) / spanH);
+  const offsetX = (box.width - spanW * scale) / 2;
+  const offsetY = (box.height - spanH * scale) / 2;
+  return {
+    scale,
+    project: (r) => ({
+      id: r.id,
+      left: offsetX + (r.x - minX) * scale,
+      top: offsetY + (r.y - minY) * scale,
+      width: r.width * scale,
+      height: r.height * scale,
+    }),
+  };
+};
+
 // ───────────────────────────── canvas grouping ─────────────────────────────
 
 /** A display tagged with the canvas it's assigned to, plus its OS geometry. */

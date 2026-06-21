@@ -6,6 +6,7 @@ import '@fontsource/inter/400.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
 import { CanvasView } from './canvas/CanvasView';
+import { Minimap } from './canvas/Minimap';
 import { AppBar } from './shell/AppBar';
 import { LaunchScreen } from './launch/LaunchScreen';
 import { color, font } from './styles/theme';
@@ -41,6 +42,7 @@ const App = () => {
     <div style={styles.root}>
       <CanvasView displayId={displayId ?? ''} />
       <AppBar displayId={displayId ?? ''} />
+      <Minimap displayId={displayId ?? ''} />
     </div>
   );
 };
