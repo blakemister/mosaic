@@ -44,6 +44,30 @@ describe('CanvasStore broadcast gating', () => {
     store.setEntered(true); // a real change
     expect(send).toHaveBeenCalledTimes(1);
   });
+
+  it('setLocked(true) flips scene.locked and broadcasts exactly once (AC2)', () => {
+    const { store, send } = make(); // default: locked false
+    expect(store.scene.locked).toBe(false);
+
+    store.setLocked(true);
+
+    expect(store.scene.locked).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(store.scene);
+  });
+
+  it('setLocked(false) on a fresh (unlocked) store is a no-op (dedup, AC2)', () => {
+    const { store, send } = make(); // already unlocked
+    store.setLocked(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(store.scene.locked).toBe(false);
+  });
+
+  it('reflects the constructor locked argument in scene.locked (AC3)', () => {
+    const send = vi.fn();
+    const store = new CanvasStore(send, undefined, undefined, false, true);
+    expect(store.scene.locked).toBe(true);
+  });
 });
 
 describe('CanvasStore.batch', () => {

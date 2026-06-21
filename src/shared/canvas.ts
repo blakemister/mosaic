@@ -76,6 +76,15 @@ export type Scene = {
   bezelPx: number;
   /** False while the launch screen is showing; true once the user enters the workspace. */
   entered: boolean;
+  /**
+   * When true the workspace is locked to a fixed "default desktop": every
+   * viewport mutation (pan, zoom, spawn, node drag, and any future gesture) is
+   * suppressed, but terminals stay fully typeable. Session-only — like
+   * {@link entered}, it is view chrome, never persisted and never a
+   * {@link CanvasAction}. Lock is the TOP of the shared interaction precedence
+   * (lock > shift-pan > ctrl-zoom > raise > normal-interact).
+   */
+  locked: boolean;
   /** The node currently being dragged across windows, or null. */
   drag: DragState | null;
 };
@@ -86,6 +95,7 @@ export const createScene = (): Scene => ({
   displays: [],
   bezelPx: DEFAULT_BEZEL_PX,
   entered: false,
+  locked: false,
   drag: null,
 });
 

@@ -52,18 +52,22 @@ describe('createMosaicApi', () => {
     expect(listeners.has(PtyChannel.Data)).toBe(false);
   });
 
-  it('maps canvas commands (dispatch / setEntered / setDrag) to their channels', () => {
+  it('maps canvas commands (dispatch / setEntered / setLocked / setDrag) to their channels', () => {
     const { transport } = mockTransport();
     const api = createMosaicApi(transport);
 
     api.canvas.dispatch({ type: 'moveNode', id: 'n', x: 1, y: 2 });
     api.canvas.setEntered(true);
+    api.canvas.setLocked(true);
+    api.canvas.setLocked(false);
     const drag = { nodeId: 'n', grabDX: 12, grabDY: 8 };
     api.canvas.setDrag(drag);
     api.canvas.setDrag(null);
 
     expect(transport.send).toHaveBeenCalledWith(CanvasChannel.Action, { type: 'moveNode', id: 'n', x: 1, y: 2 });
     expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetEntered, true);
+    expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetLocked, true); // AC4
+    expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetLocked, false);
     expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetDrag, drag);
     expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetDrag, null);
   });

@@ -35,8 +35,9 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   const physicalOffset = view?.physicalOffset ?? { x: 0, y: 0 };
   const scaleFactor = view?.scaleFactor ?? 1;
   const nodes = view?.nodes ?? [];
+  const locked = scene.locked;
 
-  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor);
+  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor, locked);
 
   // Native (window-level) drag listeners read the live transform + this window's
   // nodes through a ref, so they never rebind or use a stale offset mid-drag.
@@ -44,6 +45,28 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   useEffect(() => {
     stateRef.current = { camera, physicalOffset, scaleFactor, nodes };
   });
+
+  // Camera snapshot/restore on the lock transition (D1/D3), renderer-side so
+  // `setLocked` stays a trivial bool flip. On false→true: snapshot the live
+  // camera, then dispatch DEFAULT_CAMERA (snap to the "default desktop" origin).
+  // On true→false: dispatch the snapshot to restore the exact pre-lock camera.
+  // Both go through the existing `setCamera` action — one source of truth. The
+  // snapshot is held in a ref (session-only, never persisted). `wasLocked` tracks
+  // the prior value so this only fires on an actual transition, not every render.
+  const preLockCamera = useRef<typeof camera | null>(null);
+  const wasLocked = useRef(locked);
+  useEffect(() => {
+    if (locked === wasLocked.current) return;
+    wasLocked.current = locked;
+    if (!canvasId) return;
+    if (locked) {
+      preLockCamera.current = stateRef.current.camera;
+      dispatchCanvas({ type: 'setCamera', canvasId, camera: DEFAULT_CAMERA });
+    } else if (preLockCamera.current) {
+      dispatchCanvas({ type: 'setCamera', canvasId, camera: preLockCamera.current });
+      preLockCamera.current = null;
+    }
+  }, [locked, canvasId]);
 
   // A window-local client point → the world point on THIS monitor's canvas.
   // Stable (reads only refs) so the native drag listener can call the one copy of
@@ -57,7 +80,8 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   }, []);
 
   const onDoubleClick = (e: ReactMouseEvent): void => {
-    if (e.target !== e.currentTarget || !canvasId) return;
+    // Lock (D5): spawn is a viewport mutation — suppressed while locked.
+    if (locked || e.target !== e.currentTarget || !canvasId) return;
     const world = clientToWorld(e.clientX, e.clientY);
     if (!world) return;
     const id = crypto.randomUUID();
@@ -75,6 +99,8 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   // window starts driving on the next pointer move with no round-trip wait.
   const startDrag = (e: ReactPointerEvent, node: CanvasNode): void => {
     e.stopPropagation();
+    // Lock (D5): node drag is a viewport mutation — suppressed while locked.
+    if (locked) return;
     const world = clientToWorld(e.clientX, e.clientY);
     if (!world) return;
     const next: DragState = { nodeId: node.id, grabDX: world.x - node.x, grabDY: world.y - node.y };
@@ -147,7 +173,8 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)',
     backgroundSize: `${gridCell}px ${gridCell}px`,
     backgroundPosition: `${(-camera.panX * camera.zoom - physicalOffset.x) / scaleFactor}px ${(-camera.panY * camera.zoom - physicalOffset.y) / scaleFactor}px`,
-    cursor: 'grab',
+    // Static-desktop affordance: no grab cursor while locked (D5/UX 6).
+    cursor: locked ? 'default' : 'grab',
   };
 
   // Read-only seam for the DPI-alignment e2e: this window's resolved view + size,

@@ -32,6 +32,14 @@ const baseScene = (): Scene => {
   );
 };
 
+describe('createScene', () => {
+  it('defaults entered and locked to false (AC1)', () => {
+    const s = createScene();
+    expect(s.entered).toBe(false);
+    expect(s.locked).toBe(false);
+  });
+});
+
 describe('viewForDisplay', () => {
   it('returns null for a display with no canvas assigned', () => {
     expect(viewForDisplay(createScene(), 'X')).toBeNull();

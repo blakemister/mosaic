@@ -98,6 +98,8 @@ export const CanvasChannel = {
   State: 'canvas:state',
   /** renderer → main (send): switch the launch screen ↔ workspace for all windows. */
   SetEntered: 'canvas:set-entered',
+  /** renderer → main (send): lock/unlock the fixed "default desktop" for all windows. */
+  SetLocked: 'canvas:set-locked',
   /** renderer → main (send): set/clear the in-flight cross-window node drag. */
   SetDrag: 'canvas:set-drag',
 } as const;
@@ -130,6 +132,8 @@ export type MosaicApi = {
     onState: (listener: (scene: Scene) => void) => Unsubscribe;
     /** Switch the launch screen ↔ workspace for all windows. */
     setEntered: (entered: boolean) => void;
+    /** Lock/unlock the fixed "default desktop" for all windows. */
+    setLocked: (locked: boolean) => void;
     /** Set/clear the in-flight cross-window node drag (null ends it). */
     setDrag: (drag: DragState | null) => void;
   };

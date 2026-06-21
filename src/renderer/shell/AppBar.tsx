@@ -26,6 +26,7 @@ import { TitleBar } from './TitleBar';
  */
 export const AppBar = ({ displayId }: { displayId: string }) => {
   const scene = useCanvasStore((s) => s.scene);
+  const locked = useCanvasStore((s) => s.scene.locked);
   const slots = useMemo(() => monitorStrip(scene, displayId), [scene, displayId]);
   const order = useMemo(() => canvasIds(scene.canvas), [scene.canvas]);
 
@@ -112,6 +113,31 @@ export const AppBar = ({ displayId }: { displayId: string }) => {
           title="Move this monitor to a new canvas"
         >
           + new
+        </button>
+      </div>
+
+      {/* View lock (F6): freeze the workspace at the default desktop. Global —
+          one flip locks/unlocks every monitor's window together. */}
+      <div style={styles.lockCluster}>
+        <button
+          type="button"
+          className="mosaic-chip"
+          role="button"
+          aria-pressed={locked}
+          aria-label={locked ? 'Unlock — return to the infinite canvas' : 'Lock the view to a fixed default desktop'}
+          onClick={() => window.mosaic.canvas.setLocked(!locked)}
+          title={locked ? 'Unlock — return to the infinite canvas' : 'Lock the view to a fixed default desktop'}
+          style={{
+            ...styles.chip,
+            ...(locked
+              ? { background: color.accent, borderColor: color.accent, color: color.bg, fontWeight: 600 }
+              : { borderColor: color.line, color: color.text }),
+          }}
+        >
+          <span aria-hidden style={styles.lockGlyph}>
+            {locked ? '\u{1F512}' : '\u{1F513}'}
+          </span>
+          <span style={{ ...microLabel, color: 'inherit' }}>lock</span>
         </button>
       </div>
     </header>
@@ -225,5 +251,14 @@ const styles: Record<string, CSSProperties> = {
     borderStyle: 'dashed',
     borderColor: color.line,
     color: color.textDim,
+  },
+  lockCluster: {
+    display: 'flex',
+    alignItems: 'center',
+    pointerEvents: 'auto', // the interactive lock toggle
+  },
+  lockGlyph: {
+    fontSize: 11,
+    lineHeight: 1,
   },
 };
