@@ -168,6 +168,21 @@ export type DisplayView = {
 };
 
 /**
+ * Every assigned display tagged with its canvas — the {@link groupByCanvas} input
+ * both {@link viewForDisplay} and {@link minimapRects} resolve their monitor world
+ * offsets from. Unassigned displays are dropped (they have no canvas to group on).
+ */
+const assignedInputs = (scene: Scene) =>
+  scene.displays
+    .filter((d) => scene.canvas.assignments[d.id])
+    .map((d) => ({
+      id: d.id,
+      canvasId: scene.canvas.assignments[d.id] as CanvasId,
+      bounds: d.bounds,
+      scaleFactor: d.scaleFactor,
+    }));
+
+/**
  * Resolve what a window should render: its canvas, the shared camera, its
  * monitor's world offset within the canvas group (so monitors of one canvas show
  * contiguous regions), and all the canvas's nodes. Pure — combines the logical
@@ -178,16 +193,7 @@ export const viewForDisplay = (scene: Scene, displayId: string): DisplayView | n
   const canvasId = scene.canvas.assignments[displayId];
   if (!canvasId) return null;
 
-  const inputs = scene.displays
-    .filter((d) => scene.canvas.assignments[d.id])
-    .map((d) => ({
-      id: d.id,
-      canvasId: scene.canvas.assignments[d.id] as CanvasId,
-      bounds: d.bounds,
-      scaleFactor: d.scaleFactor,
-    }));
-
-  const group = groupByCanvas(inputs, scene.bezelPx).find((g) => g.canvasId === canvasId);
+  const group = groupByCanvas(assignedInputs(scene), scene.bezelPx).find((g) => g.canvasId === canvasId);
   const monitor = group?.monitors.find((m) => m.id === displayId);
 
   return {
@@ -225,16 +231,7 @@ export const minimapRects = (scene: Scene, displayId: string): MinimapRects | nu
   const canvasId = scene.canvas.assignments[displayId];
   if (!canvasId) return null;
 
-  const inputs = scene.displays
-    .filter((d) => scene.canvas.assignments[d.id])
-    .map((d) => ({
-      id: d.id,
-      canvasId: scene.canvas.assignments[d.id] as CanvasId,
-      bounds: d.bounds,
-      scaleFactor: d.scaleFactor,
-    }));
-
-  const group = groupByCanvas(inputs, scene.bezelPx).find((g) => g.canvasId === canvasId);
+  const group = groupByCanvas(assignedInputs(scene), scene.bezelPx).find((g) => g.canvasId === canvasId);
   const monitorRects: WorldRect[] = (group?.monitors ?? []).map((m) => ({
     id: m.id,
     x: m.worldOffset.x,

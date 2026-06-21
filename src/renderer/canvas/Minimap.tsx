@@ -1,7 +1,7 @@
 import { type CSSProperties, useMemo } from 'react';
 import { canvasIds, minimapRects, viewForDisplay } from '@shared/canvas';
 import { fitWorldRects, screenToWorldPoint, type WorldRect } from '@shared/geometry';
-import { channelHue, color, font, microLabel } from '../styles/theme';
+import { channelHue, color, microLabel } from '../styles/theme';
 import { GLASS_CSS, glassPanel } from '../styles/glass';
 import { useCanvasStore } from '../store';
 
@@ -148,9 +148,8 @@ const styles: Record<string, CSSProperties> = {
     width: MAP_W,
     height: MAP_H,
     overflow: 'hidden',
-    borderRadius: 8,
     // Frosted glass matching the AppBar (F5-D2): the shared primitive supplies the
-    // translucent barFill + backdrop blur + baked sheen.
+    // translucent barFill + backdrop blur + baked sheen + the 8px radius.
     ...glassPanel({ radius: 8 }),
     border: `1px solid ${color.line}`,
     // The box is the only interactive surface; v1 has no handler, but opting in
@@ -159,12 +158,11 @@ const styles: Record<string, CSSProperties> = {
     pointerEvents: 'auto',
   },
   label: {
-    ...microLabel,
+    ...microLabel, // already carries font.mono + uppercase tracking
     position: 'absolute',
     top: 5,
     left: 7,
     color: color.textDim,
-    fontFamily: font.mono,
     zIndex: 1,
     pointerEvents: 'none',
   },

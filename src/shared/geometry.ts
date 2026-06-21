@@ -250,58 +250,26 @@ export const fitNodeCamera = (node: NodeRect, viewport: { width: number; height:
   return { panX, panY, zoom };
 };
 
-// ───────────────────────────── monitor map (launch) ────────────────────────
+// ─────────────────────────── fit-to-box projection ─────────────────────────
 
 /** A monitor's position within a preview box (CSS px), for the launch-screen map. */
 export type MappedRect = { id: string; left: number; top: number; width: number; height: number };
-
-/**
- * Scale + centre a set of monitor bounds to fit inside a preview `box`,
- * preserving their real relative layout and aspect — the launch screen's
- * "floor plan of your desk". `pad` insets the box on every side.
- */
-export const layoutMonitors = (
-  monitors: { id: string; bounds: Bounds }[],
-  box: { width: number; height: number },
-  pad = 16,
-): MappedRect[] => {
-  if (monitors.length === 0) return [];
-  const minX = Math.min(...monitors.map((m) => m.bounds.x));
-  const minY = Math.min(...monitors.map((m) => m.bounds.y));
-  const maxX = Math.max(...monitors.map((m) => m.bounds.x + m.bounds.width));
-  const maxY = Math.max(...monitors.map((m) => m.bounds.y + m.bounds.height));
-  const spanW = maxX - minX || 1;
-  const spanH = maxY - minY || 1;
-  const scale = Math.min((box.width - 2 * pad) / spanW, (box.height - 2 * pad) / spanH);
-  const offsetX = (box.width - spanW * scale) / 2;
-  const offsetY = (box.height - spanH * scale) / 2;
-  return monitors.map((m) => ({
-    id: m.id,
-    left: offsetX + (m.bounds.x - minX) * scale,
-    top: offsetY + (m.bounds.y - minY) * scale,
-    width: m.bounds.width * scale,
-    height: m.bounds.height * scale,
-  }));
-};
-
-// ───────────────────────────── minimap fit (F5) ─────────────────────────────
 
 /** A rectangle in WORLD (physical-px) space, the unit {@link fitWorldRects} fits. */
 export type WorldRect = { id: string; x: number; y: number; width: number; height: number };
 
 /**
  * Fit a set of WORLD-space rects (PHYSICAL px) into a preview `box`, preserving
- * aspect + relative layout — the minimap's projection (F5). Same shape/role as
- * {@link layoutMonitors}, but it consumes already-world rects (node rects, monitor
- * outlines in the physical frame, the viewport rect) instead of DIP bounds, and
- * returns ONE `scale` + a reusable `project` closure so EVERY rect lands in the
- * same frame (the load-bearing F5-AC1 requirement — no per-rect scale divergence).
- *
- * The math is identical to {@link layoutMonitors} (`geometry.ts`): the world bbox
+ * aspect + relative layout — the minimap's projection (F5) and the shared
+ * fit-to-box primitive behind {@link layoutMonitors}. Returns ONE `scale` + a
+ * reusable `project` closure so EVERY rect lands in the same frame (the
+ * load-bearing F5-AC1 requirement — no per-rect scale divergence): the world bbox
  * over all inputs, a single uniform `scale = min((box−2pad)/spanW, …/spanH)`, and
- * a centering offset. Mirrors its guards: empty input → a degenerate `scale: 0`
- * frame whose `project` returns a zero-size rect at the box's top-left corner
- * (`pad`), and the `|| 1` zero-span guard so a single point can't divide by zero.
+ * a centering offset.
+ *
+ * Guards: empty input → a degenerate `scale: 0` frame whose `project` returns a
+ * zero-size rect at the box's top-left corner (`pad`), and the `|| 1` zero-span
+ * guard so a single point can't divide by zero.
  *
  * Pure / Electron-free, so it unit-tests like the rest of this module.
  */
@@ -332,6 +300,23 @@ export const fitWorldRects = (
       height: r.height * scale,
     }),
   };
+};
+
+/**
+ * Scale + centre a set of monitor bounds to fit inside a preview `box`,
+ * preserving their real relative layout and aspect — the launch screen's
+ * "floor plan of your desk". `pad` insets the box on every side. A thin DIP-frame
+ * wrapper over {@link fitWorldRects}: it maps each monitor's `bounds` to a world
+ * rect and projects with the one shared scale.
+ */
+export const layoutMonitors = (
+  monitors: { id: string; bounds: Bounds }[],
+  box: { width: number; height: number },
+  pad = 16,
+): MappedRect[] => {
+  const rects = monitors.map((m) => ({ id: m.id, ...m.bounds }));
+  const { project } = fitWorldRects(rects, box, pad);
+  return rects.map(project);
 };
 
 // ───────────────────────────── canvas grouping ─────────────────────────────
