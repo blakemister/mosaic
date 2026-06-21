@@ -40,7 +40,7 @@ const waitForTerminal = (page: Page, nodeId: string): Promise<unknown> =>
  * re-resolves the element's on-screen position at click time — no stale
  * boundingBox race when the camera was just changed (which re-scales the node).
  */
-const ctrlClick = (page: Page, locator: ReturnType<Page['locator']>): Promise<void> =>
+const ctrlClick = (locator: ReturnType<Page['locator']>): Promise<void> =>
   locator.click({ modifiers: ['Control'] });
 
 const readCanvas = (page: Page): Promise<CanvasState> =>
@@ -113,7 +113,7 @@ test.describe('ctrl-zoom (single window)', () => {
     const d = await diagOf(page);
     const want = expectedFit(node, d);
 
-    await ctrlClick(page, page.locator(`[data-node-id="${nodeId}"] .xterm`));
+    await ctrlClick(page.locator(`[data-node-id="${nodeId}"] .xterm`));
 
     await expect.poll(async () => (await cameraOf(page, canvasId)).zoom).toBeCloseTo(want.zoom, 3);
     expectCameraClose(await cameraOf(page, canvasId), want);
@@ -127,7 +127,7 @@ test.describe('ctrl-zoom (single window)', () => {
     const nodeCountBefore = Object.keys(before.nodes).length;
     const node = before.nodes[nodeId]!;
 
-    await ctrlClick(page, page.locator(`[data-node-id="${nodeId}"] .xterm`));
+    await ctrlClick(page.locator(`[data-node-id="${nodeId}"] .xterm`));
 
     // Let the ~240ms animation settle, then assert no side effects.
     const d = await diagOf(page);
@@ -158,14 +158,14 @@ test.describe('ctrl-zoom (single window)', () => {
     const node = await nodeOf(page, nodeId);
     const d = await diagOf(page);
     const want = expectedFit(node, d);
-    await ctrlClick(page, page.locator(`[data-node-id="${nodeId}"] .xterm`));
+    await ctrlClick(page.locator(`[data-node-id="${nodeId}"] .xterm`));
     await expect.poll(async () => (await cameraOf(page, canvasId)).zoom).toBeCloseTo(want.zoom, 3);
     const afterBody = await cameraOf(page, canvasId);
     expectCameraClose(afterBody, want);
 
     // Reset, then header fit — must match the body fit (same node, same target).
     await resetCamera(page, canvasId, { panX: 0, panY: 0, zoom: 0.5 });
-    await ctrlClick(page, page.locator(`[data-node-id="${nodeId}"] > div`).first());
+    await ctrlClick(page.locator(`[data-node-id="${nodeId}"] > div`).first());
     await expect.poll(async () => (await cameraOf(page, canvasId)).zoom).toBeCloseTo(want.zoom, 3);
     const afterHeader = await cameraOf(page, canvasId);
     expectCameraClose(afterHeader, afterBody); // header == body

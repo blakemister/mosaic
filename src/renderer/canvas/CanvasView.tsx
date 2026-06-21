@@ -109,9 +109,11 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     const t = worldContainerTransform(c, physicalOffset, scaleFactor);
     if (world) world.style.transform = `translate(${t.translateX}px, ${t.translateY}px) scale(${t.scale})`;
     if (view) {
+      // The grid origin is the world container's translate (same formula); reuse
+      // `t` rather than re-deriving it, so the animated grid can't drift.
       const cell = (GRID_CELL * c.zoom) / scaleFactor;
       view.style.backgroundSize = `${cell}px ${cell}px`;
-      view.style.backgroundPosition = `${(-c.panX * c.zoom - physicalOffset.x) / scaleFactor}px ${(-c.panY * c.zoom - physicalOffset.y) / scaleFactor}px`;
+      view.style.backgroundPosition = `${t.translateX}px ${t.translateY}px`;
     }
   }, []);
 
@@ -244,10 +246,11 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   );
 
   const t = worldContainerTransform(camera, physicalOffset, scaleFactor);
-  // Grid lives in the same physical→CSS space as the world: cell size and origin
-  // are divided by scaleFactor so the grid is the same physical size on every
-  // monitor and stays glued to the content across a DPI seam.
-  const gridCell = (24 * camera.zoom) / scaleFactor;
+  // Grid lives in the same physical→CSS space as the world: the cell size is
+  // divided by scaleFactor so the grid is the same physical size on every monitor,
+  // and its origin IS the world container's translate, so it stays glued to the
+  // content across a DPI seam. `applyFrame` mirrors this exactly per animation frame.
+  const gridCell = (GRID_CELL * camera.zoom) / scaleFactor;
   const viewport: CSSProperties = {
     position: 'relative',
     width: '100%',
@@ -256,7 +259,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     background: '#0b0d12',
     backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)',
     backgroundSize: `${gridCell}px ${gridCell}px`,
-    backgroundPosition: `${(-camera.panX * camera.zoom - physicalOffset.x) / scaleFactor}px ${(-camera.panY * camera.zoom - physicalOffset.y) / scaleFactor}px`,
+    backgroundPosition: `${t.translateX}px ${t.translateY}px`,
     // Static-desktop affordance: no grab cursor while locked (D5/UX 6). A Shift-pan
     // in progress reads `grabbing` for the gesture's duration (F3 D5).
     cursor: locked ? 'default' : shiftPanning ? 'grabbing' : 'grab',
