@@ -2,8 +2,11 @@
 
 > Product name: **Mosaic** (package `mosaic`; `APP_NAME` in `src/shared/constants.ts`).
 > Status: **Implemented through M4** — M3 + T4.1 native chrome + T4.2 launch screen + T4.3 Windows
-> installer (NSIS + portable). Living document — reconciled to the code at each post-mortem; see
-> `tasks/lessons.md` for the gotchas log and the git log for fix rationale.
+> installer (NSIS + portable). **UI overhaul (PR #1, merged `1687de4`):** liquid-glass chrome +
+> Inter + 6 canvas interactions (ctrl-click focal zoom, shift-drag pan, click-to-raise, minimap,
+> view-lock, double-click add-menu) — design rationale in `SPEC-ui-overhaul.md` / `PLAN-ui-overhaul.md`.
+> Living document — reconciled to the code at each post-mortem; see `tasks/lessons.md` for the gotchas
+> log and the git log for fix rationale.
 
 ## Objective
 

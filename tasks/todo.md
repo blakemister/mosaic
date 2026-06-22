@@ -250,3 +250,28 @@ SPEC Success Criterion #3. ⚑ **Needs Blake's call** on the intended explicit-c
 - [x] **Diagnostic overlay removed** — the temporary per-window ruler/ticks/readout (`f0a926e`) was
   removed (`86ef702`) once mixed-DPI alignment was signed off; only the minimal read-only
   `window.__diag` seam is kept for the e2e.
+
+---
+
+## UI overhaul (PR #1, merged `1687de4`) — post-merge review follow-ups
+
+From the independent pre-merge review (verdict: MERGE-WITH-FOLLOWUPS, **no blockers**; all six
+`lessons.md` guardrails verified at the code level). None gate the baseline.
+
+- [ ] **Non-1-scaleFactor drag-through-overlay e2e for Minimap + AddMenu** — the only doctrine-relevant
+  gap. Both overlays are e2e-tested **only at scaleFactor 1**, so the lessons #13 cancellation surface
+  (floating chrome that insets/solidifies misbehaves *only* off the identity scale) is unguarded for
+  them. The *code* follows the pointer-transparent pattern correctly — this closes the *test* gap. Add a
+  `MOSAIC_FAKE_DISPLAYS` 125% rig that drags through each overlay's empty padding and asserts a pan
+  starts, mirroring `dpi-alignment.spec.ts`'s drag-through-overlay assertion. (lessons #13)
+- [ ] **PTY real-shell unit test flakes under full-suite load** — `tests/unit/pty-manager.test.ts`
+  passes 2/2 in isolation (~3.8s) but its 10s internal `waitFor` can time out when the full suite runs
+  (real shell + heavier import time), making the gate non-deterministic in constrained environments.
+  Bump that test's timeout or isolate the real-PTY test. (Not a regression — pty files untouched by PR #1.)
+- [ ] **Minimap viewport rect can go stale on bare window resize** — `Minimap.tsx` reads
+  `window.innerWidth/Height` during render with no `resize` listener, so the "you-are-here" rect only
+  refreshes on the next camera change. Add a `resize` listener (bump a counter) or accept the
+  self-healing staleness. (nit)
+- [ ] **Lock the camera-tween cancel ordering with a test** — `useCameraAnimation`'s commit nulls the
+  handle before committing, so the post-commit re-render's `cancel()` is a no-op; correct but subtle. A
+  one-line "a commit leaves nothing cancellable mid-frame" test pins it against future refactors. (nit)
