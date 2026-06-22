@@ -2,6 +2,7 @@ import { type CSSProperties, useMemo } from 'react';
 import { canvasIds, monitorStrip, nextCanvasId } from '@shared/canvas';
 import { dispatchCanvas, useCanvasStore } from '../store';
 import { BAR_H, channelHue, color, font, microLabel } from '../styles/theme';
+import { GLASS_CSS, glassPanel } from '../styles/glass';
 import { TitleBar } from './TitleBar';
 
 /**
@@ -25,6 +26,7 @@ import { TitleBar } from './TitleBar';
  */
 export const AppBar = ({ displayId }: { displayId: string }) => {
   const scene = useCanvasStore((s) => s.scene);
+  const locked = useCanvasStore((s) => s.scene.locked);
   const slots = useMemo(() => monitorStrip(scene, displayId), [scene, displayId]);
   const order = useMemo(() => canvasIds(scene.canvas), [scene.canvas]);
 
@@ -36,8 +38,10 @@ export const AppBar = ({ displayId }: { displayId: string }) => {
   const assign = (canvasId: string): void => dispatchCanvas({ type: 'assignMonitor', displayId, canvasId });
   const addCanvas = (): void => assign(nextCanvasId(order));
 
+  const lockLabel = locked ? 'Unlock — return to the infinite canvas' : 'Lock the view to a fixed default desktop';
+
   return (
-    <header style={styles.bar}>
+    <header className="mosaic-glass" style={styles.bar}>
       <style>{CSS}</style>
 
       <TitleBar />
@@ -113,6 +117,30 @@ export const AppBar = ({ displayId }: { displayId: string }) => {
           + new
         </button>
       </div>
+
+      {/* View lock (F6): freeze the workspace at the default desktop. Global —
+          one flip locks/unlocks every monitor's window together. A lone button
+          (not a cluster) so it opts back into pointer events itself. */}
+      <button
+        type="button"
+        className="mosaic-chip"
+        aria-pressed={locked}
+        aria-label={lockLabel}
+        title={lockLabel}
+        onClick={() => window.mosaic.canvas.setLocked(!locked)}
+        style={{
+          ...styles.chip,
+          pointerEvents: 'auto',
+          ...(locked
+            ? { background: color.accent, borderColor: color.accent, color: color.bg, fontWeight: 600 }
+            : { borderColor: color.line, color: color.text }),
+        }}
+      >
+        <span aria-hidden style={styles.lockGlyph}>
+          {locked ? '\u{1F512}' : '\u{1F513}'}
+        </span>
+        <span style={{ ...microLabel, color: 'inherit' }}>lock</span>
+      </button>
     </header>
   );
 };
@@ -123,7 +151,7 @@ const CSS = `
 .mosaic-chip:hover { border-color: rgba(255, 255, 255, 0.42); }
 .mosaic-brand:focus-visible, .mosaic-chip:focus-visible { outline: 2px solid ${color.accent}; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .mosaic-brand, .mosaic-chip { transition: none; } }
-`;
+${GLASS_CSS}`;
 
 const styles: Record<string, CSSProperties> = {
   bar: {
@@ -142,9 +170,10 @@ const styles: Record<string, CSSProperties> = {
     padding: '0 10px 0 8px',
     margin: 0,
     boxSizing: 'border-box',
-    background: color.barFill,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
+    // Liquid glass (F1): translucent fill + backdrop blur/saturate + a baked
+    // sheen + a top specular hairline, all from the `glass` tokens. The fill +
+    // blur formerly inline here now come from the primitive.
+    ...glassPanel(),
     borderBottom: `1px solid ${color.line}`,
     fontFamily: font.mono,
     color: color.text,
@@ -162,6 +191,11 @@ const styles: Record<string, CSSProperties> = {
     pointerEvents: 'auto', // keep per-pip tooltips hoverable
   },
   pip: {
+    // A small glass capsule (F1): the blur/sheen reads behind a transparent
+    // (inactive) pip; the per-channel hue fill (set in JSX) wins for the active
+    // one. The pip's own border/radius below override the primitive's top hairline
+    // so the existing outline affordance is preserved.
+    ...glassPanel(),
     width: 20,
     height: 12,
     borderRadius: 2.5,
@@ -196,12 +230,16 @@ const styles: Record<string, CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
+    // A glass capsule (F1): an inactive chip reads as faint frosted glass; the
+    // active branch (JSX) fills it with the channel hue, keeping the filled vs
+    // outlined affordance. `border`/`borderRadius` below override the glass top
+    // hairline so the existing 1px outline is preserved.
+    ...glassPanel(),
     border: '1px solid',
     borderRadius: 7,
     padding: '4px 10px',
     fontSize: 11.5,
     fontFamily: font.mono,
-    background: 'transparent',
     cursor: 'pointer',
     lineHeight: 1,
   },
@@ -214,5 +252,9 @@ const styles: Record<string, CSSProperties> = {
     borderStyle: 'dashed',
     borderColor: color.line,
     color: color.textDim,
+  },
+  lockGlyph: {
+    fontSize: 11,
+    lineHeight: 1,
   },
 };

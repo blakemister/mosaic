@@ -5,7 +5,7 @@
  * (only geometry's {@link Camera}) so the reducer is exhaustively unit-tested.
  */
 import { groupByCanvas } from './geometry';
-import type { Bounds, Camera, Point } from './geometry';
+import type { Bounds, Camera, Point, WorldRect } from './geometry';
 
 export type CanvasId = string;
 export type NodeId = string;
@@ -76,6 +76,15 @@ export type Scene = {
   bezelPx: number;
   /** False while the launch screen is showing; true once the user enters the workspace. */
   entered: boolean;
+  /**
+   * When true the workspace is locked to a fixed "default desktop": every
+   * viewport mutation (pan, zoom, spawn, node drag, and any future gesture) is
+   * suppressed, but terminals stay fully typeable. Session-only — like
+   * {@link entered}, it is view chrome, never persisted and never a
+   * {@link CanvasAction}. Lock is the TOP of the shared interaction precedence
+   * (lock > shift-pan > ctrl-zoom > raise > normal-interact).
+   */
+  locked: boolean;
   /** The node currently being dragged across windows, or null. */
   drag: DragState | null;
 };
@@ -86,6 +95,7 @@ export const createScene = (): Scene => ({
   displays: [],
   bezelPx: DEFAULT_BEZEL_PX,
   entered: false,
+  locked: false,
   drag: null,
 });
 
@@ -95,6 +105,7 @@ export type CanvasAction =
   | { type: 'setCamera'; canvasId: CanvasId; camera: Camera }
   | { type: 'addNode'; node: CanvasNode }
   | { type: 'moveNode'; id: NodeId; x: number; y: number }
+  | { type: 'raiseNode'; id: NodeId }
   | { type: 'removeNode'; id: NodeId };
 
 /**
@@ -121,6 +132,20 @@ export const applyCanvasAction = (state: CanvasState, action: CanvasAction): Can
       if (!node) return state;
       return { ...state, nodes: { ...state.nodes, [action.id]: { ...node, x: action.x, y: action.y } } };
     }
+    case 'raiseNode': {
+      // Raise to the top of the canvas's paint order == move the node's key last
+      // in the `nodes` Record (render order is `Object.values` insertion order, so
+      // later-in-array paints on top — see CanvasView). Session-only (node order is
+      // not persisted, D-Q1). No numeric z, no PersistedLayout bump.
+      const node = state.nodes[action.id];
+      if (!node) return state; // unknown/removed id — no-op, same reference
+      const keys = Object.keys(state.nodes);
+      if (keys[keys.length - 1] === action.id) return state; // already on top — same reference, skips broadcast
+      const nodes: Record<NodeId, CanvasNode> = {};
+      for (const k of keys) if (k !== action.id) nodes[k] = state.nodes[k];
+      nodes[action.id] = node; // reinsert last → highest
+      return { ...state, nodes };
+    }
     case 'removeNode': {
       if (!state.nodes[action.id]) return state;
       const nodes = { ...state.nodes };
@@ -143,6 +168,21 @@ export type DisplayView = {
 };
 
 /**
+ * Every assigned display tagged with its canvas — the {@link groupByCanvas} input
+ * both {@link viewForDisplay} and {@link minimapRects} resolve their monitor world
+ * offsets from. Unassigned displays are dropped (they have no canvas to group on).
+ */
+const assignedInputs = (scene: Scene) =>
+  scene.displays
+    .filter((d) => scene.canvas.assignments[d.id])
+    .map((d) => ({
+      id: d.id,
+      canvasId: scene.canvas.assignments[d.id] as CanvasId,
+      bounds: d.bounds,
+      scaleFactor: d.scaleFactor,
+    }));
+
+/**
  * Resolve what a window should render: its canvas, the shared camera, its
  * monitor's world offset within the canvas group (so monitors of one canvas show
  * contiguous regions), and all the canvas's nodes. Pure — combines the logical
@@ -153,16 +193,7 @@ export const viewForDisplay = (scene: Scene, displayId: string): DisplayView | n
   const canvasId = scene.canvas.assignments[displayId];
   if (!canvasId) return null;
 
-  const inputs = scene.displays
-    .filter((d) => scene.canvas.assignments[d.id])
-    .map((d) => ({
-      id: d.id,
-      canvasId: scene.canvas.assignments[d.id] as CanvasId,
-      bounds: d.bounds,
-      scaleFactor: d.scaleFactor,
-    }));
-
-  const group = groupByCanvas(inputs, scene.bezelPx).find((g) => g.canvasId === canvasId);
+  const group = groupByCanvas(assignedInputs(scene), scene.bezelPx).find((g) => g.canvasId === canvasId);
   const monitor = group?.monitors.find((m) => m.id === displayId);
 
   return {
@@ -172,6 +203,48 @@ export const viewForDisplay = (scene: Scene, displayId: string): DisplayView | n
     scaleFactor: monitor?.scaleFactor ?? 1,
     nodes: Object.values(scene.canvas.nodes).filter((n) => n.canvasId === canvasId),
   };
+};
+
+/** The world-space rects the minimap draws for one window's canvas (F5). */
+export type MinimapRects = {
+  /** The canvas this window is on — its channel hue keys off its {@link canvasIds} index. */
+  canvasId: CanvasId;
+  /** One faint outline per monitor on THIS canvas, in the PHYSICAL world frame. */
+  monitorRects: WorldRect[];
+  /** One marker per node on THIS canvas, at its world rect. */
+  nodeRects: WorldRect[];
+};
+
+/**
+ * The pure Scene→world-rects projection the minimap renders (F5). Returns the
+ * monitor outlines and node markers for `displayId`'s canvas, both in the SAME
+ * physical-px world frame the renderer uses — or null for an unassigned display
+ * ({@link viewForDisplay} parity, F5-AC8). Crucially the monitor outlines are
+ * placed via {@link groupByCanvas}'s `worldOffset` + `bounds × scaleFactor`
+ * (PHYSICAL frame, F5-D6), NOT via `layoutMonitors`' DIP scaling — node markers
+ * are physical-px world coords, so a DIP frame would drift markers off outlines
+ * on any mixed-DPI rig. The live current-viewport rect is layered on at render
+ * time (it depends on the window's inner size), so it is not part of this pure,
+ * memoizable projection. Electron-free — unit-tested without React.
+ */
+export const minimapRects = (scene: Scene, displayId: string): MinimapRects | null => {
+  const canvasId = scene.canvas.assignments[displayId];
+  if (!canvasId) return null;
+
+  const group = groupByCanvas(assignedInputs(scene), scene.bezelPx).find((g) => g.canvasId === canvasId);
+  const monitorRects: WorldRect[] = (group?.monitors ?? []).map((m) => ({
+    id: m.id,
+    x: m.worldOffset.x,
+    y: m.worldOffset.y,
+    width: m.bounds.width * m.scaleFactor,
+    height: m.bounds.height * m.scaleFactor,
+  }));
+
+  const nodeRects: WorldRect[] = Object.values(scene.canvas.nodes)
+    .filter((n) => n.canvasId === canvasId)
+    .map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height }));
+
+  return { canvasId, monitorRects, nodeRects };
 };
 
 /**

@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { APP_NAME } from '@shared/constants';
 import { color, font } from '../styles/theme';
+import { glassPanel } from '../styles/glass';
 
 /**
  * The shell's identity block: a tiled "mosaic" mark + the wordmark. It doubles
@@ -34,13 +35,15 @@ const styles: Record<string, CSSProperties> = {
   brand: {
     appearance: 'none',
     border: 'none',
-    background: 'transparent',
+    // A glass capsule (F1): translucent frosted fill + a top specular hairline.
+    // The existing `.mosaic-brand:hover` background tint (AppBar CSS) still wins
+    // on hover, and there is no glass elasticity (D5).
+    ...glassPanel({ radius: 7 }),
     display: 'flex',
     alignItems: 'center',
     gap: 9,
     padding: '4px 7px',
     margin: 0,
-    borderRadius: 7,
     cursor: 'pointer',
     color: color.text,
     pointerEvents: 'auto', // opt back in: AppBar's bar fill is click-through

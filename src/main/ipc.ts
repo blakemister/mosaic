@@ -37,5 +37,6 @@ export const registerCanvasIpc = (store: CanvasStore): void => {
   ipcMain.handle(CanvasChannel.GetState, () => store.scene);
   ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => store.dispatch(action));
   ipcMain.on(CanvasChannel.SetEntered, (_event, entered: boolean) => store.setEntered(entered));
+  ipcMain.on(CanvasChannel.SetLocked, (_event, locked: boolean) => store.setLocked(locked));
   ipcMain.on(CanvasChannel.SetDrag, (_event, drag: DragState | null) => store.setDrag(drag));
 };

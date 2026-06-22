@@ -44,6 +44,7 @@
     "zustand": "^5.0.14"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.2.8",
     "node-pty": "^1.1.0"
   }
 }

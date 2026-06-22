@@ -195,38 +195,166 @@ export const screenToWorldPoint = (
   y: (screen.y * scaleFactor + physicalOffset.y) / camera.zoom + camera.panY,
 });
 
-// ───────────────────────────── monitor map (launch) ────────────────────────
+// ───────────────────────────── focal zoom (F2) ─────────────────────────────
+
+/** A node rectangle in world (physical-px) space — what {@link fitNodeCamera} frames. */
+export type NodeRect = { x: number; y: number; width: number; height: number };
+
+/** Inputs that shape the fit: the top bar inset + margin, the zoom clamp, and
+ *  this window's physical offset + DPI scale (so the math matches the render). */
+export type FitNodeOpts = {
+  /** CSS-px height the AppBar overlay steals off the TOP of the window (BAR_H). */
+  topInset: number;
+  /** Fractional slack around the node (0.1 ⇒ fit to 90% of the available box). */
+  margin: number;
+  /** Zoom clamp — MIN_ZOOM. */
+  minZoom: number;
+  /** Zoom clamp — MAX_ZOOM. */
+  maxZoom: number;
+  /** This monitor's physical offset within its canvas group (physical px). */
+  physicalOffset: Point;
+  /** This monitor's DPI scale (world is physical px, the viewport is CSS px). */
+  scaleFactor: number;
+};
+
+/**
+ * The {@link Camera} that frames `node` to fill the AVAILABLE viewport (the
+ * window minus the {@link FitNodeOpts.topInset} bar along the top) with the given
+ * margin, centered. Pure and Electron-free, so it is unit-tested like the rest of
+ * this module (F2).
+ *
+ * World is PHYSICAL px (see {@link worldContainerTransform}), so the CSS-px
+ * `viewport` is multiplied by `scaleFactor` to get the available box in physical
+ * px — exactly as `onWheel` scales a CSS-px cursor coord. The zoom is the binding
+ * (smaller) axis fit, clamped to `[minZoom, maxZoom]`. The pan is solved so the
+ * node's world-space center lands at the center of the AVAILABLE box: it is the
+ * inverse of {@link screenToWorldPoint} at that center pixel, accounting for the
+ * `topInset` (the available box starts `topInset` CSS px down the window) and this
+ * monitor's `physicalOffset`.
+ */
+export const fitNodeCamera = (node: NodeRect, viewport: { width: number; height: number }, opts: FitNodeOpts): Camera => {
+  const { topInset, margin, minZoom, maxZoom, physicalOffset, scaleFactor } = opts;
+  // Available viewport in PHYSICAL px (world units): full width, height minus bar.
+  const availW = viewport.width * scaleFactor;
+  const availH = (viewport.height - topInset) * scaleFactor;
+  const m = 1 + margin;
+  const zoom = Math.min(maxZoom, Math.max(minZoom, Math.min(availW / (node.width * m), availH / (node.height * m))));
+  // The available box's center in this window's CSS px: horizontally the window
+  // center; vertically the center of the region BELOW the bar.
+  const centerCssX = viewport.width / 2;
+  const centerCssY = topInset + (viewport.height - topInset) / 2;
+  // Invert screenToWorldPoint at that center pixel so it resolves to the node
+  // center: world = (cssCenter·sf + offset) / zoom + pan ⇒ pan = nodeCenter − that.
+  const panX = node.x + node.width / 2 - (centerCssX * scaleFactor + physicalOffset.x) / zoom;
+  const panY = node.y + node.height / 2 - (centerCssY * scaleFactor + physicalOffset.y) / zoom;
+  return { panX, panY, zoom };
+};
+
+// ─────────────────────────── menu anchor clamp (F7) ────────────────────────
+
+/** Pin `n` into `[lo, hi]`. Used by the menu-anchor clamp. */
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+/** The viewport / menu sizes the clamp needs, in CSS px. */
+export type Size = { width: number; height: number };
+
+/** Clamp knobs (F7): the edge gutter and the top inset that clears the AppBar. */
+export type ClampMenuOpts = {
+  /** Gutter (CSS px) the menu keeps from every viewport edge. */
+  gutter: number;
+  /** Extra inset off the TOP so the menu never opens under the AppBar (BAR_H). */
+  topInset: number;
+};
+
+/**
+ * Clamp a cursor anchor so a `menu`-sized panel stays fully inside the `viewport`
+ * (F7-D2 / F7-3). Pure, Electron-free, and DPI-agnostic: the anchor is plain
+ * viewport CSS px because the menu is screen-space chrome — it is NEVER scaled by
+ * zoom or shifted by a monitor's physicalOffset (that is reserved for the SPAWN
+ * point, which goes through {@link screenToWorldPoint}; never conflate them).
+ *
+ * x is pinned to `[gutter, viewportW − menuW − gutter]`; y to
+ * `[topInset + gutter, viewportH − menuH − gutter]` so the panel clears the
+ * AppBar overlay along the top and never spills off the right/bottom. The
+ * `Math.max(...)` on each upper bound guards a viewport narrower/shorter than the
+ * menu — it pins to the gutter (the top floor for y) rather than going negative.
+ */
+export const clampMenuAnchor = (cursor: Point, viewport: Size, menu: Size, opts: ClampMenuOpts): Point => {
+  const { gutter, topInset } = opts;
+  const top = topInset + gutter;
+  return {
+    x: clamp(cursor.x, gutter, Math.max(gutter, viewport.width - menu.width - gutter)),
+    y: clamp(cursor.y, top, Math.max(top, viewport.height - menu.height - gutter)),
+  };
+};
+
+// ─────────────────────────── fit-to-box projection ─────────────────────────
 
 /** A monitor's position within a preview box (CSS px), for the launch-screen map. */
 export type MappedRect = { id: string; left: number; top: number; width: number; height: number };
 
+/** A rectangle in WORLD (physical-px) space, the unit {@link fitWorldRects} fits. */
+export type WorldRect = { id: string; x: number; y: number; width: number; height: number };
+
+/**
+ * Fit a set of WORLD-space rects (PHYSICAL px) into a preview `box`, preserving
+ * aspect + relative layout — the minimap's projection (F5) and the shared
+ * fit-to-box primitive behind {@link layoutMonitors}. Returns ONE `scale` + a
+ * reusable `project` closure so EVERY rect lands in the same frame (the
+ * load-bearing F5-AC1 requirement — no per-rect scale divergence): the world bbox
+ * over all inputs, a single uniform `scale = min((box−2pad)/spanW, …/spanH)`, and
+ * a centering offset.
+ *
+ * Guards: empty input → a degenerate `scale: 0` frame whose `project` returns a
+ * zero-size rect at the box's top-left corner (`pad`), and the `|| 1` zero-span
+ * guard so a single point can't divide by zero.
+ *
+ * Pure / Electron-free, so it unit-tests like the rest of this module.
+ */
+export const fitWorldRects = (
+  rects: WorldRect[],
+  box: { width: number; height: number },
+  pad = 6,
+): { scale: number; project: (r: WorldRect) => MappedRect } => {
+  if (rects.length === 0) {
+    return { scale: 0, project: (r) => ({ id: r.id, left: pad, top: pad, width: 0, height: 0 }) };
+  }
+  const minX = Math.min(...rects.map((r) => r.x));
+  const minY = Math.min(...rects.map((r) => r.y));
+  const maxX = Math.max(...rects.map((r) => r.x + r.width));
+  const maxY = Math.max(...rects.map((r) => r.y + r.height));
+  const spanW = maxX - minX || 1;
+  const spanH = maxY - minY || 1;
+  const scale = Math.min((box.width - 2 * pad) / spanW, (box.height - 2 * pad) / spanH);
+  const offsetX = (box.width - spanW * scale) / 2;
+  const offsetY = (box.height - spanH * scale) / 2;
+  return {
+    scale,
+    project: (r) => ({
+      id: r.id,
+      left: offsetX + (r.x - minX) * scale,
+      top: offsetY + (r.y - minY) * scale,
+      width: r.width * scale,
+      height: r.height * scale,
+    }),
+  };
+};
+
 /**
  * Scale + centre a set of monitor bounds to fit inside a preview `box`,
  * preserving their real relative layout and aspect — the launch screen's
- * "floor plan of your desk". `pad` insets the box on every side.
+ * "floor plan of your desk". `pad` insets the box on every side. A thin DIP-frame
+ * wrapper over {@link fitWorldRects}: it maps each monitor's `bounds` to a world
+ * rect and projects with the one shared scale.
  */
 export const layoutMonitors = (
   monitors: { id: string; bounds: Bounds }[],
   box: { width: number; height: number },
   pad = 16,
 ): MappedRect[] => {
-  if (monitors.length === 0) return [];
-  const minX = Math.min(...monitors.map((m) => m.bounds.x));
-  const minY = Math.min(...monitors.map((m) => m.bounds.y));
-  const maxX = Math.max(...monitors.map((m) => m.bounds.x + m.bounds.width));
-  const maxY = Math.max(...monitors.map((m) => m.bounds.y + m.bounds.height));
-  const spanW = maxX - minX || 1;
-  const spanH = maxY - minY || 1;
-  const scale = Math.min((box.width - 2 * pad) / spanW, (box.height - 2 * pad) / spanH);
-  const offsetX = (box.width - spanW * scale) / 2;
-  const offsetY = (box.height - spanH * scale) / 2;
-  return monitors.map((m) => ({
-    id: m.id,
-    left: offsetX + (m.bounds.x - minX) * scale,
-    top: offsetY + (m.bounds.y - minY) * scale,
-    width: m.bounds.width * scale,
-    height: m.bounds.height * scale,
-  }));
+  const rects = monitors.map((m) => ({ id: m.id, ...m.bounds }));
+  const { project } = fitWorldRects(rects, box, pad);
+  return rects.map(project);
 };
 
 // ───────────────────────────── canvas grouping ─────────────────────────────

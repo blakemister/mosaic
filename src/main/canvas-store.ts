@@ -19,6 +19,7 @@ export class CanvasStore {
   #displays: DisplayGeometry[] = [];
   readonly #bezelPx: number;
   #entered: boolean;
+  #locked: boolean;
   #drag: DragState | null = null;
   #onChange: ((action: CanvasAction) => void) | null = null;
   readonly #send: SceneSink;
@@ -31,11 +32,13 @@ export class CanvasStore {
     initial: CanvasState = createCanvasState(),
     bezelPx: number = DEFAULT_BEZEL_PX,
     entered = false,
+    locked = false,
   ) {
     this.#send = send;
     this.#canvas = initial;
     this.#bezelPx = bezelPx;
     this.#entered = entered;
+    this.#locked = locked;
   }
 
   /** The full scene pushed to renderers (logical canvas + physical displays + bezel + phase). */
@@ -45,6 +48,7 @@ export class CanvasStore {
       displays: this.#displays,
       bezelPx: this.#bezelPx,
       entered: this.#entered,
+      locked: this.#locked,
       drag: this.#drag,
     };
   }
@@ -53,6 +57,15 @@ export class CanvasStore {
   setEntered(entered: boolean): void {
     if (this.#entered === entered) return;
     this.#entered = entered;
+    this.broadcast();
+  }
+
+  /** Lock/unlock the fixed "default desktop" for every window. A trivial bool
+   *  flip — the pre-lock camera snapshot/restore lives renderer-side (D3), so the
+   *  store stays a pure mirror of one boolean. Redundant flips are dropped. */
+  setLocked(locked: boolean): void {
+    if (this.#locked === locked) return;
+    this.#locked = locked;
     this.broadcast();
   }
 

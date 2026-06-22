@@ -1,6 +1,12 @@
 import { type CSSProperties, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
+// Inter, vendored offline (no Google Fonts network call — CSP-safe for the
+// sandboxed renderer). Three weights match font.sans usage (400/600/700).
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
 import { CanvasView } from './canvas/CanvasView';
+import { Minimap } from './canvas/Minimap';
 import { AppBar } from './shell/AppBar';
 import { LaunchScreen } from './launch/LaunchScreen';
 import { color, font } from './styles/theme';
@@ -36,6 +42,7 @@ const App = () => {
     <div style={styles.root}>
       <CanvasView displayId={displayId ?? ''} />
       <AppBar displayId={displayId ?? ''} />
+      <Minimap displayId={displayId ?? ''} />
     </div>
   );
 };

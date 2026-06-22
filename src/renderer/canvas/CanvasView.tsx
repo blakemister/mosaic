@@ -6,16 +6,45 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
-import { DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
-import { screenToWorldPoint, worldContainerTransform, type Point } from '@shared/geometry';
+import { canvasIds, DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
+import {
+  clampMenuAnchor,
+  fitNodeCamera,
+  screenToWorldPoint,
+  worldContainerTransform,
+  type Camera,
+  type Point,
+} from '@shared/geometry';
+import { shouldRaiseOnPointerDown } from '@shared/interaction';
+import { BAR_H, channelHue, color } from '../styles/theme';
 import { dispatchCanvas, useCanvasStore } from '../store';
+import { AddMenu, MENU_H, MENU_W } from './AddMenu';
 import { useCamera } from './useCamera';
+import { useCameraAnimation } from './useCameraAnimation';
 import { TerminalPane } from '../terminal/TerminalPane';
 
 const NODE_W = 800;
 const NODE_H = 480;
 const HEADER_H = 26;
+// F7 add-menu: the edge gutter the screen-space picker keeps from the viewport.
+const MENU_GUTTER = 8;
+
+/**
+ * The open "Add to canvas" menu's state (F7) — window-local React state, NEVER in
+ * `Scene` (it must not broadcast a menu to every window). `screenX/screenY` is the
+ * clamped viewport-CSS-px anchor; `world` is the SPAWN point FROZEN at the
+ * double-click moment (F7-D3) — a DPI-aware world point, so it is not recomputed
+ * (the camera may pan between open and pick).
+ */
+type MenuState = { screenX: number; screenY: number; world: Point };
+// Focal-zoom clamp + framing (F2). Mirrors useCamera's MIN/MAX_ZOOM; the margin
+// leaves a small breathing gutter so the framed node isn't edge-to-edge.
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 8;
+const FIT_MARGIN = 0.08;
+const GRID_CELL = 24;
 
 /**
  * The infinite-canvas view for one window. Renders the world container at the
@@ -28,6 +57,10 @@ const HEADER_H = 26;
 export const CanvasView = ({ displayId }: { displayId: string }) => {
   const scene = useCanvasStore((s) => s.scene);
   const containerRef = useRef<HTMLDivElement>(null);
+  // The world container (the transformed child holding every node). F2 writes its
+  // `transform` directly each animation frame so the focal zoom runs locally with
+  // no per-frame setCamera / React re-render (D4).
+  const worldRef = useRef<HTMLDivElement>(null);
 
   const view = useMemo(() => viewForDisplay(scene, displayId), [scene, displayId]);
   const canvasId = view?.canvasId;
@@ -35,15 +68,57 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   const physicalOffset = view?.physicalOffset ?? { x: 0, y: 0 };
   const scaleFactor = view?.scaleFactor ?? 1;
   const nodes = view?.nodes ?? [];
+  const locked = scene.locked;
 
-  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor);
+  // F3 shift-pan: while a Shift-pan gesture owns the pointer the viewport cursor
+  // reads `grabbing` (D5). Driven by useCamera through onShiftPanChange so it
+  // survives the per-frame re-renders the pan's setCamera dispatches trigger;
+  // cleared on every gesture end-path.
+  const [shiftPanning, setShiftPanning] = useState(false);
 
-  // Native (window-level) drag listeners read the live transform + this window's
-  // nodes through a ref, so they never rebind or use a stale offset mid-drag.
-  const stateRef = useRef({ camera, physicalOffset, scaleFactor, nodes });
+  // F7 add-menu: the open "Add to canvas" picker, or null. Window-local (never in
+  // Scene — F7-D9). One nullable slot IS the single-instance guarantee: a second
+  // double-click just replaces it; dismissing sets null.
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  // A stable closer so useCamera's dismiss callback (and the Escape effect) keep a
+  // single identity and don't rebind the capture-phase listener on every render.
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  // The hue this canvas reads as everywhere (the icon glyph in the menu) — the
+  // canvas's channel index → its color, falling back to accent when unresolved.
+  const channelHueValue = useMemo(
+    () => (canvasId ? channelHue(canvasIds(scene.canvas).indexOf(canvasId)) : color.accent),
+    [scene.canvas, canvasId],
+  );
+
+  // Native (window-level) drag listeners + the F2 focal-zoom callbacks read the
+  // live view through a ref, so they never rebind or use a stale offset mid-drag.
+  const stateRef = useRef({ canvasId, camera, physicalOffset, scaleFactor, nodes });
   useEffect(() => {
-    stateRef.current = { camera, physicalOffset, scaleFactor, nodes };
+    stateRef.current = { canvasId, camera, physicalOffset, scaleFactor, nodes };
   });
+
+  // Camera snapshot/restore on the lock transition (D1/D3), renderer-side so
+  // `setLocked` stays a trivial bool flip. On false→true: snapshot the live
+  // camera, then dispatch DEFAULT_CAMERA (snap to the "default desktop" origin).
+  // On true→false: dispatch the snapshot to restore the exact pre-lock camera.
+  // Both go through the existing `setCamera` action — one source of truth. The
+  // snapshot is held in a ref (session-only, never persisted). `wasLocked` tracks
+  // the prior value so this only fires on an actual transition, not every render.
+  const preLockCamera = useRef<typeof camera | null>(null);
+  const wasLocked = useRef(locked);
+  useEffect(() => {
+    if (locked === wasLocked.current) return;
+    wasLocked.current = locked;
+    if (!canvasId) return;
+    if (locked) {
+      preLockCamera.current = stateRef.current.camera;
+      dispatchCanvas({ type: 'setCamera', canvasId, camera: DEFAULT_CAMERA });
+    } else if (preLockCamera.current) {
+      dispatchCanvas({ type: 'setCamera', canvasId, camera: preLockCamera.current });
+      preLockCamera.current = null;
+    }
+  }, [locked, canvasId]);
 
   // A window-local client point → the world point on THIS monitor's canvas.
   // Stable (reads only refs) so the native drag listener can call the one copy of
@@ -56,15 +131,136 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     return screenToWorldPoint({ x: clientX - rect.left, y: clientY - rect.top }, camera, physicalOffset, scaleFactor);
   }, []);
 
+  // F2 ctrl-zoom: the rAF camera tween. applyFrame writes the world container
+  // transform + grid background-position straight to the DOM each frame (no
+  // setCamera, no re-render); commit dispatches the ONE final setCamera that
+  // snaps every window of the canvas to the fit frame (D3/D4). Both derive their
+  // geometry from worldContainerTransform exactly as the render below does, so the
+  // animated frames are pixel-identical to the eventual store-driven render.
+  const applyFrame = useCallback((c: Camera): void => {
+    const { physicalOffset, scaleFactor } = stateRef.current;
+    const world = worldRef.current;
+    const view = containerRef.current;
+    const t = worldContainerTransform(c, physicalOffset, scaleFactor);
+    if (world) world.style.transform = `translate(${t.translateX}px, ${t.translateY}px) scale(${t.scale})`;
+    if (view) {
+      // The grid origin is the world container's translate (same formula); reuse
+      // `t` rather than re-deriving it, so the animated grid can't drift.
+      const cell = (GRID_CELL * c.zoom) / scaleFactor;
+      view.style.backgroundSize = `${cell}px ${cell}px`;
+      view.style.backgroundPosition = `${t.translateX}px ${t.translateY}px`;
+    }
+  }, []);
+
+  const commit = useCallback((c: Camera): void => {
+    const { canvasId } = stateRef.current;
+    if (canvasId) dispatchCanvas({ type: 'setCamera', canvasId, camera: c });
+  }, []);
+
+  const cameraAnimation = useCameraAnimation({ applyFrame, commit });
+
+  // A wheel/pan/external setCamera while the tween is in flight moves the camera
+  // out from under it — cancel so the user's input wins, not the abandoned fit
+  // target (F2-A8). The store `camera` changing on a frame the animation did NOT
+  // commit means a competing change arrived; cancel any in-flight tween. (During
+  // the tween itself only refs move, so `camera` is unchanged until the final
+  // commit, which is harmless to "cancel" — cancel() is idempotent and the loop
+  // has already cleared itself.)
+  useEffect(() => {
+    cameraAnimation.cancel();
+  }, [camera, cameraAnimation]);
+
+  const onCtrlZoomNode = useCallback(
+    (nodeId: string): void => {
+      const { nodes, physicalOffset, scaleFactor, camera } = stateRef.current;
+      const node = nodes.find((n) => n.id === nodeId);
+      if (!node) return;
+      const target = fitNodeCamera(
+        { x: node.x, y: node.y, width: node.width, height: node.height },
+        { width: window.innerWidth, height: window.innerHeight },
+        { topInset: BAR_H, margin: FIT_MARGIN, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, physicalOffset, scaleFactor },
+      );
+      // Animate from the LIVE camera (reads the ref, so a mid-flight retarget
+      // starts from where the running tween currently is — no jump, F2-A7).
+      cameraAnimation.animateTo(camera, target);
+    },
+    [cameraAnimation],
+  );
+
+  useCamera(containerRef, canvasId, camera, physicalOffset, scaleFactor, locked, {
+    onShiftPanChange: setShiftPanning,
+    onCtrlZoomNode,
+    // F7-D7: empty-canvas dismissal runs at the TOP of the gate, BEFORE the pan
+    // gate, then falls through — so the same press closes the menu AND still pans.
+    closeMenu,
+  });
+
+  // F7-D1: a double-click on EMPTY canvas now OPENS the add-menu instead of
+  // spawning directly. Keep the original trigger + guard (target is the viewport
+  // container, a canvas is assigned, not locked). Capture TWO things: the clamped
+  // viewport-CSS anchor (where the chrome panel renders) and the FROZEN DPI-aware
+  // world spawn point (F7-D2/F7-D3) — both stored together in one MenuState slot.
   const onDoubleClick = (e: ReactMouseEvent): void => {
-    if (e.target !== e.currentTarget || !canvasId) return;
+    // Lock (D5): spawn is a viewport mutation — suppressed while locked.
+    if (locked || e.target !== e.currentTarget || !canvasId) return;
     const world = clientToWorld(e.clientX, e.clientY);
-    if (!world) return;
+    const el = containerRef.current;
+    if (!world || !el) return;
+    const rect = el.getBoundingClientRect();
+    const anchor = clampMenuAnchor(
+      { x: e.clientX - rect.left, y: e.clientY - rect.top },
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: MENU_W, height: MENU_H },
+      { gutter: MENU_GUTTER, topInset: BAR_H },
+    );
+    setMenu({ screenX: anchor.x, screenY: anchor.y, world });
+  };
+
+  // F7: spawn a terminal at the FROZEN double-click world point (NOT recomputed —
+  // F7-D3), offset so the draggable HEADER lands under the cursor (F7-D4: x left by
+  // HEADER_H, y up by half the header — both in world px, zoom-independent). A
+  // fresh uuid for both id + ptyId, default node size; appended last so it is
+  // highest under F4's insertion order (F7-D6). Then close the menu.
+  const spawnTerminal = useCallback((): void => {
+    if (!menu || !canvasId) return;
     const id = crypto.randomUUID();
     dispatchCanvas({
       type: 'addNode',
-      node: { id, canvasId, x: world.x, y: world.y, width: NODE_W, height: NODE_H, ptyId: id },
+      node: {
+        id,
+        canvasId,
+        x: menu.world.x - HEADER_H,
+        y: menu.world.y - HEADER_H / 2,
+        width: NODE_W,
+        height: NODE_H,
+        ptyId: id,
+      },
     });
+    setMenu(null);
+  }, [menu, canvasId]);
+
+  // F7: Escape dismisses the open menu (the keyboard end-path; AddMenu also handles
+  // Escape while focused, but this covers the case focus has left the menu). Bound
+  // only while a menu is open and cleaned up on close/unmount.
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Escape') closeMenu();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menu, closeMenu]);
+
+  // Raise (F4): bring a node to the front on a plain left-button press. The single
+  // owner of the raise precedence gate — both dispatch sites below (the node-wrapper
+  // body press and startDrag's header press) call this, so the guard can't drift.
+  // Wrapped by the lock check (lock > shift-pan > ctrl-zoom > raise > normal): a
+  // locked workspace suppresses raise like every viewport mutation, and a held
+  // Shift/Ctrl or non-primary button defers to its higher tier (D-Q4). Dispatched
+  // explicitly at each site, not via bubble order (D-Q2); decoupled from focus
+  // (D-Q3); the reducer's same-reference no-op skips the broadcast when already on top.
+  const raiseOnPress = (e: ReactPointerEvent, id: string): void => {
+    if (!locked && shouldRaiseOnPointerDown(e)) dispatchCanvas({ type: 'raiseNode', id });
   };
 
   // Dragging a node is broadcast as scene.drag — a WORLD-space grab offset, hence
@@ -74,7 +270,20 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   // drag (optimistically local, then reconciled by main's echo) so the owning
   // window starts driving on the next pointer move with no round-trip wait.
   const startDrag = (e: ReactPointerEvent, node: CanvasNode): void => {
+    // Shift = pan the canvas, not drag the node (F3, precedence shift-pan > raise
+    // > normal). Ctrl = focal-zoom the node (F2, ctrl-zoom > raise > normal).
+    // Return BEFORE stopPropagation in either case so the modified header press
+    // falls through to useCamera's capture-phase container listener, which owns
+    // both gestures. Single, easily-vetoable guards — a higher-precedence lock
+    // stream wraps them. (Order: shift-pan ranks above ctrl-zoom, but each just
+    // bails here; the shared precedence policy decides the winner in the gate.)
+    if (e.shiftKey || e.ctrlKey) return;
+    // Raise at the TOP of startDrag (D-Q2) so a node grabbed from behind comes
+    // forward as it moves — runs before stopPropagation, so the header press raises.
+    raiseOnPress(e, node.id);
     e.stopPropagation();
+    // Lock (D5): node drag is a viewport mutation — suppressed while locked.
+    if (locked) return;
     const world = clientToWorld(e.clientX, e.clientY);
     if (!world) return;
     const next: DragState = { nodeId: node.id, grabDX: world.x - node.x, grabDY: world.y - node.y };
@@ -134,10 +343,11 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   );
 
   const t = worldContainerTransform(camera, physicalOffset, scaleFactor);
-  // Grid lives in the same physical→CSS space as the world: cell size and origin
-  // are divided by scaleFactor so the grid is the same physical size on every
-  // monitor and stays glued to the content across a DPI seam.
-  const gridCell = (24 * camera.zoom) / scaleFactor;
+  // Grid lives in the same physical→CSS space as the world: the cell size is
+  // divided by scaleFactor so the grid is the same physical size on every monitor,
+  // and its origin IS the world container's translate, so it stays glued to the
+  // content across a DPI seam. `applyFrame` mirrors this exactly per animation frame.
+  const gridCell = (GRID_CELL * camera.zoom) / scaleFactor;
   const viewport: CSSProperties = {
     position: 'relative',
     width: '100%',
@@ -146,8 +356,10 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     background: '#0b0d12',
     backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)',
     backgroundSize: `${gridCell}px ${gridCell}px`,
-    backgroundPosition: `${(-camera.panX * camera.zoom - physicalOffset.x) / scaleFactor}px ${(-camera.panY * camera.zoom - physicalOffset.y) / scaleFactor}px`,
-    cursor: 'grab',
+    backgroundPosition: `${t.translateX}px ${t.translateY}px`,
+    // Static-desktop affordance: no grab cursor while locked (D5/UX 6). A Shift-pan
+    // in progress reads `grabbing` for the gesture's duration (F3 D5).
+    cursor: locked ? 'default' : shiftPanning ? 'grabbing' : 'grab',
   };
 
   // Read-only seam for the DPI-alignment e2e: this window's resolved view + size,
@@ -169,6 +381,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   return (
     <div ref={containerRef} style={viewport} onDoubleClick={onDoubleClick}>
       <div
+        ref={worldRef}
         style={{
           position: 'absolute',
           left: 0,
@@ -178,7 +391,17 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
         }}
       >
         {nodes.map((n) => (
-          <div key={n.id} data-node-id={n.id} style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}>
+          <div
+            key={n.id}
+            data-node-id={n.id}
+            // Raise (F4): a body press bubbles here (header presses raise via startDrag
+            // + stopPropagation before reaching this handler). We deliberately do NOT
+            // stopPropagation — the pan gate (useCamera, isPan) already ignores a left
+            // press whose target is a node child, so leaving propagation intact lets the
+            // capture-phase precedence gate (shift-pan / ctrl-zoom) still observe it.
+            onPointerDown={(e) => raiseOnPress(e, n.id)}
+            style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}
+          >
             <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
               <span style={headerLabel}>{n.id.slice(0, 8)}</span>
             </div>
@@ -188,6 +411,21 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           </div>
         ))}
       </div>
+
+      {/* F7 add-menu: a sibling of the world container, AFTER it in DOM, INSIDE the
+          viewport so it positions in viewport CSS space (zIndex:20 — above nodes,
+          below the AppBar's 30). v1 lists one item; the array is built to grow. */}
+      {menu && (
+        <AddMenu
+          x={menu.screenX}
+          y={menu.screenY}
+          channelHue={channelHueValue}
+          onDismiss={closeMenu}
+          items={[
+            { glyph: '>_', label: 'Terminal', sub: 'Claude Code session', onPick: spawnTerminal },
+          ]}
+        />
+      )}
     </div>
   );
 };
