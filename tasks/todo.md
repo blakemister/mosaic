@@ -258,12 +258,14 @@ SPEC Success Criterion #3. ⚑ **Needs Blake's call** on the intended explicit-c
 From the independent pre-merge review (verdict: MERGE-WITH-FOLLOWUPS, **no blockers**; all six
 `lessons.md` guardrails verified at the code level). None gate the baseline.
 
-- [ ] **Non-1-scaleFactor drag-through-overlay e2e for Minimap + AddMenu** — the only doctrine-relevant
-  gap. Both overlays are e2e-tested **only at scaleFactor 1**, so the lessons #13 cancellation surface
-  (floating chrome that insets/solidifies misbehaves *only* off the identity scale) is unguarded for
-  them. The *code* follows the pointer-transparent pattern correctly — this closes the *test* gap. Add a
-  `MOSAIC_FAKE_DISPLAYS` 125% rig that drags through each overlay's empty padding and asserts a pan
-  starts, mirroring `dpi-alignment.spec.ts`'s drag-through-overlay assertion. (lessons #13)
+- [x] **Non-1-scaleFactor overlay guards for Minimap + AddMenu** — closed in `dpi-alignment.spec.ts`
+  on the 125% **M** window. The **Minimap** (pointer-transparent container, like the AppBar) got a
+  drag-through-empty-padding pan guard that fails if the overlay regresses to a solid slab/inset. The
+  **AddMenu** has *no* transparent padding (single panel), so the drag-through framing didn't fit — it
+  got the guard for *its* real DPI surface instead: a **frozen-spawn** test asserting a picked node
+  lands at the DPI-correct `screenToWorldPoint` world point and **not** where a dropped `/scaleFactor`
+  would put it (the off-identity proof `add-menu.spec.ts` can't make at sf 1). Both green in the full
+  headed suite (56/56). (lessons #13)
 - [ ] **PTY real-shell unit test flakes under full-suite load** — `tests/unit/pty-manager.test.ts`
   passes 2/2 in isolation (~3.8s) but its 10s internal `waitFor` can time out when the full suite runs
   (real shell + heavier import time), making the gate non-deterministic in constrained environments.
