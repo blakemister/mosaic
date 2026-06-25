@@ -251,3 +251,107 @@ add `src/renderer/global.d.ts` to `tsconfig.node.json` so a renderer-store test 
 augmentation. **Guardrail:** find in parallel, but trust a finding only after an independent verifier
 re-derives it from the code; apply cross-cutting fixes serially with the gate suite between groups; and
 when a fix needs testability, prefer dependency injection / a narrow structural type over a config hack.
+
+---
+
+## v-next: owned nodes (Tier-1)
+
+The typed-node milestone (browser / file-browser / Monaco editor on the mixed-DPI canvas) added a
+new surface — out-of-process native overlays, arbitrary-site web content, and disk access from a
+sandboxed renderer — and with it new bug-classes. These were caught by per-kind adversarial passes,
+a cross-cutting review gauntlet, and (decisively, twice) in-app verification.
+
+### 17. fs path confinement on a lexical `path.resolve` — a junction inside the root escapes
+**Symptom:** the file-browser node confined every path to the user's home, yet a security audit read
+`C:\Windows\System32\config\SAM` through it.
+**Root cause:** `path.resolve` is purely lexical — it normalises `..` but does NOT follow symlinks. A
+non-admin Windows user can `mklink /J` a junction inside their own home pointing anywhere; the resolved
+path still lexically starts with `root + sep`, so the guard passed and `fs.readFileSync` followed the
+junction out of the root. The unit tests used string paths, so the lexical check looked correct.
+**Fix:** `409425f` — `assertConfinedPath` uses `fs.realpathSync` (canonicalises through links) for both
+root and target; the manager realpaths its root too; Windows ADS/device colons are rejected; the
+confinement error no longer echoes the path. Proven by junction-escape tests at the guard AND manager.
+**Guardrail:** confine filesystem access with `fs.realpathSync`, never a lexical `path.resolve`/string
+prefix. Any path-confinement test MUST create a real symlink/junction pointing outside the root and
+assert it's rejected — a string-only test cannot see the symlink class.
+
+### 18. A discriminated-union variant's valid-empty sentinel rejected by `isNonEmptyString`
+**Symptom:** spawning a file-browser node silently did nothing — the node never appeared.
+**Root cause:** a files node uses `cwd: ''` as the sentinel for "the allowed root", but the IPC node
+guard validated the variant field with `isNonEmptyString(cwd)`, so the `canvas:action` boundary
+rejected every files node as malformed. Unit tests (which built nodes with a non-empty cwd) and the
+builder agent's own gate both passed — only spawning the node in the REAL app surfaced it.
+**Fix:** `409425f` — `isCanvasNode` and persistence `coerceNode` validate the files variant with
+`typeof cwd === 'string'` (empty is valid); a unit test pins the `''` case.
+**Guardrail:** when a variant field has a meaningful empty value, validate `typeof === 'string'`, not
+`isNonEmptyString`. And: **in-app verification is not optional** — a green unit + lint + typecheck gate
+missed this entirely because the bug lived at the IPC-dispatch boundary, not in any pure unit. Spawn
+every interactive node in the running app before calling it done.
+
+### 19. A native overlay driven by every window of a shared canvas re-parents every frame
+**Symptom:** a browser node straddling a monitor seam flickered; its `WebContentsView` bounced between
+the two windows.
+**Root cause:** a `WebContentsView` has ONE parent window, but every monitor of a shared canvas has the
+node in its (canvas-scoped, not viewport-scoped) `nodes` list, so all of them pushed `setBounds` with a
+different displayId every frame and the manager re-parented it each time. A viewport-INTERSECT filter
+didn't help — a straddler intersects both viewports.
+**Fix:** `7b74fdd` — SINGLE-OWNER by node CENTER: only the window whose viewport contains the node's
+centre point drives the overlay; the other shows the transparent placeholder until the centre crosses.
+**Guardrail:** a single out-of-process surface positioned by N windows needs exactly ONE deterministic
+owner per frame (the centre-point window), not "every window that can see it". The renderer stays the
+sole transform evaluator; main is a dumb applier (so the two processes can't drift — generalizes #1).
+
+### 20. A persistence VERSION bump that rejects the old version wipes every user's layout
+**Symptom (designed-out before it shipped):** bumping `PersistedLayout.VERSION` 1→2 with the existing
+reject-on-mismatch `loadLayout` would have made every upgrading user's monitor→canvas assignments +
+cameras vanish on first launch.
+**Root cause:** `loadLayout` was `if (version === VERSION) accept; else return null` — a `null` means
+"fresh start", i.e. silently discard the user's whole saved layout. A version bump turns that guard
+into a data-wipe.
+**Fix:** `be2a67a` — `loadLayout` is a per-version LADDER: a `version: 1` file is ACCEPTED and upgraded
+in place (assignments + cameras preserved, nodes defaulted/migrated, missing `kind` coerced to
+`terminal`); only a genuinely unknown version/shape returns null. Proven by an absolute-output test that
+loads a static v1 fixture STRING and asserts the hand-computed v2 object (not a save→load round-trip).
+**Guardrail:** every persisted-schema version bump must ACCEPT every prior version it can read (a
+migration ladder), never reject-on-mismatch. Test migration with a static old-version fixture string +
+an absolute expected object — a round-trip only proves the new version is self-consistent.
+
+### 21. Untrusted-renderer IPC payloads reaching the store/reducer unvalidated
+**Symptom:** a hostile/buggy renderer could dispatch `addNode` with an unknown `kind` (crashing every
+window's render via `NODE_BODIES[undefined]`), or `setCamera`/`setDrag` with non-finite/garbage fields,
+straight into the source-of-truth.
+**Root cause:** the renderer runs arbitrary commands/sites and is the threat actor, but `canvas:action`
+/ `setDrag` / `setEntered` / `setLocked` cast the payload by TS annotation only (erased at runtime) and
+dispatched it. The PTY channels predate the typed-node work and validated nothing either.
+**Fix:** `bb4bfbf` (isCanvasNode at the boundary) + `f90c97c` (every CanvasAction variant + DragState
+validated; setEntered/setLocked coerced `=== true`). Zero-dep guards in `shared/ipc-guards.ts`.
+**Guardrail:** validate EVERY renderer→main IPC payload at the main boundary with a runtime guard, not
+a TS cast. The renderer is untrusted; a hostile message must be dropped (warn) before it reaches a sink.
+
+### 22. A guest `WebContentsView` on the default session, shared with trusted windows
+**Symptom:** the browser node's guest view (arbitrary cross-origin sites) shared the default Electron
+session — cookies/storage/permissions — with Mosaic's own trusted windows, and could request camera/mic
+/geolocation or download files to disk.
+**Root cause:** the guest `webPreferences` locked down node/sandbox/preload but left the SESSION shared,
+and wired no permission/download policy.
+**Fix:** `7b74fdd` — every guest view runs on an isolated `guest:browser` session partition; that
+session denies all permission requests and `preventDefault`s `will-download`; combined with no mosaic
+preload, will-navigate AND will-redirect confined to http(s), and `setWindowOpenHandler` deny.
+**Guardrail:** an embedded view of untrusted web content gets its OWN session partition + a deny-by-
+default permission handler + a download block, in addition to the renderer-isolation flags. Guard BOTH
+`will-navigate` (renderer-initiated) and `will-redirect` (server 3xx) — a 302 → `file://` slips past a
+navigate-only guard.
+
+### 23. Owned-node lifecycle keyed to the pane mount instead of the node entity
+**Design (the generalization of #7 to owned nodes):** a browser node's `WebContentsView` and an editor
+node's Monaco `ITextModel` are long-lived resources that must outlive a pane unmount — a monitor
+reassignment / pan-out / window close re-mounts the placeholder and would otherwise destroy a logged-in
+page or unsaved edits.
+**Fix:** the browser view is MAIN-driven, keyed to node id: created on `addNode(kind:'browser')`,
+destroyed ONLY on `removeNode`, central `destroyAll` at quit, idempotent create survives remount
+(`feeee60`, `9e51ef6`). The editor model lives in a renderer module-scope `Map<nodeId, ITextModel>`
+(survives React unmount), disposed only by a store-subscription reaper when the node leaves the scene —
+never on unmount (`095d5a4`).
+**Guardrail:** tie a node's long-lived resource to its ENTITY (node id) with idempotent create + central
+reap, and drive create/destroy from the node lifecycle (add/remove), NOT the component mount/unmount.
+A placeholder unmount must NEVER tear down the resource. (memory: `node-pty-electron-abi` lineage.)

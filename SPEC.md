@@ -5,11 +5,12 @@
 > installer (NSIS + portable). **UI overhaul (PR #1, merged `1687de4`):** liquid-glass chrome +
 > Inter + 6 canvas interactions (ctrl-click focal zoom, shift-drag pan, click-to-raise, minimap,
 > view-lock, double-click add-menu) — design rationale in `SPEC-ui-overhaul.md` / `PLAN-ui-overhaul.md`.
-> **v-next (specced; building on `feat/vnext-tier1`):** a generic typed-node model + three first-class
-> **owned** interactive node kinds — a browser node (`WebContentsView` overlay), a file-browser node,
-> and a Monaco editor node — on the same mixed-DPI canvas; the terminal becomes one `kind` among
-> several. See **"v-next: Owned Nodes (Tier-1)"** below; full design-panel + spike rationale in
-> `tasks/vnext-decision.md`.
+> **v-next (IMPLEMENTED on `feat/vnext-tier1`):** a generic typed-node model + three first-class
+> **owned** interactive node kinds — a browser node (`WebContentsView` overlay), a file-browser node
+> (realpath-confined), and a Monaco editor node — on the same mixed-DPI canvas; the terminal is now one
+> `kind` among several, behind a versioned (1→2) persistence migration. See **"v-next: Owned Nodes
+> (Tier-1)"** below; design-panel + spike rationale in `tasks/vnext-decision.md`, new bug-classes in
+> `tasks/lessons.md` #17–#23. (Deferred: browser gesture pass-through, editor save — see `tasks/todo.md`.)
 > Living document — reconciled to the code at each post-mortem; see `tasks/lessons.md` for the gotchas
 > log and the git log for fix rationale.
 

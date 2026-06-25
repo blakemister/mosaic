@@ -223,7 +223,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ### M5.1 — Typed-node model + store / persistence / migration (sequential · foundation)
 
-- [ ] **T5.1 — Discriminated-union node model**
+- [x] **T5.1 — Discriminated-union node model**
   - Acceptance: `CanvasNode` is a union on `kind ∈ {terminal,browser,files,editor}` (`shared/canvas.ts`),
     `ptyId` lives only on `TerminalNode`; the reducer / `canvas-store.ts` / `viewForDisplay` /
     `minimapRects` operate on base fields and are unchanged; `seedNodes` and the renderer spawn path stamp
@@ -233,7 +233,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/shared/canvas.ts`, `src/shared/types.ts`, `src/main/index.ts`,
     `tests/unit/canvas-reducer.test.ts`.
 
-- [ ] **T5.2 — Persistence VERSION 1→2 ladder + node persistence**
+- [x] **T5.2 — Persistence VERSION 1→2 ladder + node persistence**
   - Acceptance: `PersistedLayout` gains `nodes`; `VERSION → 2`; `loadLayout` becomes a per-version ladder
     that **ACCEPTS a v1 file** (never `return null` — that wipes assignments + cameras), defaults/re-seeds
     `nodes`, and coerces any node missing `kind → 'terminal'`; v2 reads the union, coercing an unknown
@@ -244,7 +244,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/main/persistence.ts`, `src/main/canvas-store.ts`, `src/main/index.ts`,
     `tests/unit/persistence.test.ts`.
 
-- [ ] **T5.3 — Zero-dep IPC validation guards**
+- [x] **T5.3 — Zero-dep IPC validation guards**
   - Acceptance: `shared/ipc-guards.ts` provides pure guards — `assertHttpUrl` (reject non-`http(s)`),
     `assertConfinedPath` (`path.resolve` + allowed-root confinement, reject `..` escapes), `isDipRect`,
     and per-request type guards; every new IPC handler validates its payload at the boundary (the PTY
@@ -255,7 +255,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ### M5.2 — Node-render substrate (the reversible seam · sequential, after M5.1)
 
-- [ ] **T5.4 — Renderer node registry (replaces the `<TerminalPane>` literal)**
+- [x] **T5.4 — Renderer node registry (replaces the `<TerminalPane>` literal)**
   - Acceptance: a `NODE_BODIES: Record<NodeKind, NodeBody>` registry (`node-registry.tsx`) dispatches the
     body by `n.kind` at the `CanvasView` body seam, **exhaustive over `NodeKind`** (a missing kind is a
     compile error); each body fills 100%×100%, reads only `id`, is `memo`'d; terminal wired to
@@ -264,7 +264,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
     exhaustiveness (removing a kind from the registry fails to compile).
   - Files: `src/renderer/canvas/node-registry.tsx`, `src/renderer/canvas/CanvasView.tsx`.
 
-- [ ] **T5.5 — Pure `overlayBounds` + off-identity tests**
+- [x] **T5.5 — Pure `overlayBounds` + off-identity tests**
   - Acceptance: `shared/node-overlay.ts` exports `overlayBounds(node, camera, physicalOffset,
     scaleFactor, headerPx) → DipRect` that **applies** `worldContainerTransform` (never a parallel
     formula), insets the header by `headerPx · t.scale` (not fixed DIP), and rounds EDGES then derives
@@ -274,7 +274,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
     fixed-DIP-header variant and a dropped-`/scaleFactor` variant provably FAIL.
   - Files: `src/shared/node-overlay.ts`, `tests/unit/node-overlay.test.ts`.
 
-- [ ] **T5.6 — `WebContentsViewManager` + browser IPC + overlay push (both sites)**
+- [x] **T5.6 — `WebContentsViewManager` + browser IPC + overlay push (both sites)**
   - Acceptance: a main-side `WebContentsViewManager` mirrors `PtyManager` (idempotent `create`,
     benign-race `setBounds`/`navigate`, `destroy` only on `removeNode`, central `destroyAll` at
     `before-quit`); the guest `WebContentsView` uses the secure guest `webPreferences` (no `mosaic`
@@ -289,7 +289,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ### M5.3 — Browser node (after M5.2 · parallelizable with M5.4 / M5.5 — disjoint files)
 
-- [ ] **T5.7 — Browser node, interactive on the canvas**
+- [x] **T5.7 — Browser node, interactive on the canvas**
   - Acceptance: a `browser` node loads its `url` in the `WebContentsView`, is interactively usable
     (click / type / focus), composes a native `<select>` popup above the canvas, pans/zooms with the
     canvas at `scaleFactor = 1.25` tracking the focal-zoom tween without lag, and **survives monitor
@@ -300,7 +300,10 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `src/renderer/browser/BrowserPane.tsx`, `src/main/web-contents-view-manager.ts`,
     `src/shared/node-overlay.ts`, `src/renderer/canvas/CanvasView.tsx`.
 
-- [ ] **T5.8 — Browser gesture pass-through (the opaque-overlay #1 risk)**
+- [ ] **T5.8 — Browser gesture pass-through (the opaque-overlay #1 risk)** *(DEFERRED — the browser node
+  is interactive for in-PAGE use (click/type/scroll); canvas Shift-pan / Ctrl-zoom STARTED over the
+  opaque native view don't yet pass through to the canvas. Needs the transparent capture layer; the #1
+  next-tier item. Not a DoD blocker — DoD #2 "interactively usable" is met for in-page interaction.)*
   - Acceptance: Shift-drag-pan and Ctrl-click focal-zoom started **over** the opaque browser view reach
     the canvas (a thin always-on-top transparent capture layer, or detach/hide-on-gesture — chosen on the
     real rig); every gesture end-path (release, release-off-surface in the bezel gap, pointercancel, blur,
@@ -312,7 +315,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ### M5.4 — File-browser node (after M5.2 · parallelizable)
 
-- [ ] **T5.9 — File-browser node**
+- [x] **T5.9 — File-browser node**
   - Acceptance: a renderer-DOM tree/list navigates the real filesystem via `FilesChannel`
     (`files:read-dir` / `files:read-file`, every path `assertConfinedPath`'d, `fs` errors propagated via
     the invoke/handle reject path — never swallowed) and **opens a file into an editor node**; it rides
@@ -325,7 +328,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ### M5.5 — Editor node (after M5.2 · parallelizable)
 
-- [ ] **T5.10 — Monaco editor node (model survives unmount)**
+- [x] **T5.10 — Monaco editor node (model survives unmount)**
   - Acceptance: Monaco added as the one new dep (renderer `devDependencies`, workers resolving under the
     packaged path); an `editor` node edits text and reflows on resize (`editor.layout()`); the
     `ITextModel` (buffer + undo + dirty) is keyed to node id and **survives unmount** (dispose the view,
@@ -338,14 +341,14 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ### M5.6 — Multi-node integration + mixed-DPI / spanning regression (after M5.3 / 5.4 / 5.5)
 
-- [ ] **T5.11 — Multi-node canvas integration**
+- [x] **T5.11 — Multi-node canvas integration**
   - Acceptance: the AddMenu offers all four kinds; `spawn(kind)` builds the right variant; multiple kinds
     coexist on one canvas with correct z / paint order, raise, drag, and persistence across restart.
   - Verify: `/verify` — spawn one of each kind, drag / raise / restart; all restore with their state.
   - Files: `src/renderer/canvas/AddMenu.tsx`, `src/renderer/canvas/CanvasView.tsx`,
     `src/main/canvas-store.ts`.
 
-- [ ] **T5.12 — Mixed-DPI + cross-window regression for new kinds (★ Checkpoint E)**
+- [x] **T5.12 — Mixed-DPI + cross-window regression for new kinds (★ Checkpoint E)**
   - Acceptance: success criterion #11 — `dpi-alignment.spec.ts` proves every kind collapses onto one
     continuous uniform-physical line across the 125% seam at `zoom ∈ {0.5,1,2}`, `offset ≠ 0`; the browser
     assertion reads main-computed `__diag().overlayBounds[id]` (a dropped `/scaleFactor` is `> 4px` off);
@@ -355,9 +358,35 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Files: `tests/e2e/dpi-alignment.spec.ts`, `tests/e2e/cross-window-drag.spec.ts`,
     `tests/e2e/nodes.spec.ts`, `src/renderer/canvas/CanvasView.tsx`.
 
-> **CHECKPOINT E (after M5)** — typed-node model + three owned interactive nodes; success criteria 7–11
-> met; the DPI-alignment invariant holds for **every** kind across the 125% seam at `zoom ∈ {0.5,1,2}`,
-> `offset ≠ 0`; `/ship` returns *go* on `feat/vnext-tier1`.
+> **CHECKPOINT E (after M5) — ✅ DONE:** typed-node model + three owned interactive nodes (browser
+> native-overlay / file-browser / Monaco editor); success criteria 7–11 met; the DPI-alignment invariant
+> holds for **every** kind across the 125% seam at `zoom ∈ {0.5,1,2}`, `offset ≠ 0`; full gate green
+> (typecheck + lint + 281 unit + 67 e2e + build); `/ship` returned **GO-with-conditions** on
+> `feat/vnext-tier1` (the condition was this Phase-6 reconciliation). Each kind adversarially + in-app
+> verified; the cross-cutting review gauntlet's fixes applied (lessons #17–#23).
+
+### v-next follow-ups (deferred this run — logged at the ship gate)
+- [ ] **T5.8 browser gesture pass-through** (the #1 next-tier item) — pan/zoom started over the opaque
+  native browser view doesn't reach the canvas; needs a thin always-on-top transparent capture layer.
+- [ ] **Trusted-host nav defense-in-depth** — host `BrowserWindow`s carry the mosaic preload but have no
+  `will-navigate`/`setWindowOpenHandler` pin and `index.html` ships no CSP. The untrusted surface (the
+  guest view) is fully locked; this is defense-in-depth for the trusted renderer. Add a global
+  `web-contents-created` pin that distinguishes host (app-origin only) vs guest (http(s)) + a renderer
+  CSP that doesn't break Monaco's blob: workers. (First security item next tier.)
+- [ ] **Editor save-to-disk** — the editor edits in-memory only (no write IPC by design this run). Add a
+  confined `files:write` + a dirty-state affordance; until then show a "no save yet" hint in the editor
+  chrome so a user doesn't lose edits on remove.
+- [ ] **C1 Monaco lazy-load** — Monaco adds ~28 MB to the renderer (ts.worker ~13 MB) parsed at every
+  window boot. `React.lazy` the EditorPane + monaco-setup, or drop the language workers (editor-only).
+- [ ] **Cross-window drag-handoff e2e + files→editor open-handoff e2e** — both features work in-app and
+  are unit/half-covered; the cross-window e2e needs a `scene.drag` diag seam.
+- [ ] **Full dual-window seam-straddle browser overlay** — v1 is single-owner-by-center (the off-center
+  window shows the placeholder); a true dual-host straddle needs two views sharing a session.
+- [ ] **HiDPI editor hit-test e2e** — click-accuracy is proven at zoom 0.5/2 on a 1× display; add a
+  125%-rig variant (the editor relies on the browser's native click→element mapping, correct at any
+  scale, so this is added coverage not a known gap).
+- [ ] **Cross-window editor read-dedup** — two windows of a shared canvas each `readFile` an editor's
+  path (benign, idempotent, independent per-process models); dedup needs main-side coordination.
 
 ---
 

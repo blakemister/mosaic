@@ -2,10 +2,12 @@
 
 Derived from `SPEC.md`. **Implemented through M4** — M3 (incl. post-Checkpoint-C hardening T3.7
 mixed-DPI / T3.8 cross-window drag) + T4.1 native chrome + T4.2 launch screen + T4.3 Windows
-installer (NSIS + portable). **M5 (v-next: owned nodes, Tier-1) planned + building on
-`feat/vnext-tier1`** — typed-node model + browser / file-browser / Monaco editor nodes (HYBRID render;
-SPEC "v-next: Owned Nodes", rationale in `tasks/vnext-decision.md`). Living record — see `tasks/todo.md`
-for per-task status, `tasks/lessons.md` for the gotchas log, and the git log for post-mortems.
+installer (NSIS + portable). **M5 (v-next: owned nodes, Tier-1) IMPLEMENTED on `feat/vnext-tier1`**
+(T5.1–T5.7, T5.9–T5.12; T5.8 gesture-passthrough deferred) — typed-node model + VERSION 2 persistence
+migration + browser (native `WebContentsView` overlay) / file-browser (realpath-confined) / Monaco
+editor nodes (HYBRID render; SPEC "v-next: Owned Nodes", rationale in `tasks/vnext-decision.md`); each
+adversarially + in-app verified, cross-cutting gauntlet applied (lessons #17–#23), `/ship` = GO. Living
+record — see `tasks/todo.md` for per-task status, `tasks/lessons.md` for the gotchas log, git for post-mortems.
 
 ### Coordinate model (as built) — supersedes the geometry stubs below
 World coordinates are **PHYSICAL px** (1 unit = 1px on a 100% monitor). Canonical render transform:
