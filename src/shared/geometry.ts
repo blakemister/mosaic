@@ -309,15 +309,23 @@ export type WorldRect = { id: string; x: number; y: number; width: number; heigh
  * zero-size rect at the box's top-left corner (`pad`), and the `|| 1` zero-span
  * guard so a single point can't divide by zero.
  *
+ * `unproject` is the inverse of `project` for a POINT (box CSS px → world px) —
+ * the minimap's click-to-recenter (F5) maps a click on the map back to the world
+ * point under it. Empty input → a frame whose `unproject` returns the origin.
+ *
  * Pure / Electron-free, so it unit-tests like the rest of this module.
  */
 export const fitWorldRects = (
   rects: WorldRect[],
   box: { width: number; height: number },
   pad = 6,
-): { scale: number; project: (r: WorldRect) => MappedRect } => {
+): { scale: number; project: (r: WorldRect) => MappedRect; unproject: (p: Point) => Point } => {
   if (rects.length === 0) {
-    return { scale: 0, project: (r) => ({ id: r.id, left: pad, top: pad, width: 0, height: 0 }) };
+    return {
+      scale: 0,
+      project: (r) => ({ id: r.id, left: pad, top: pad, width: 0, height: 0 }),
+      unproject: () => ({ x: 0, y: 0 }),
+    };
   }
   const minX = Math.min(...rects.map((r) => r.x));
   const minY = Math.min(...rects.map((r) => r.y));
@@ -337,6 +345,10 @@ export const fitWorldRects = (
       width: r.width * scale,
       height: r.height * scale,
     }),
+    // Inverse of project for a point. A degenerate (scale 0) frame maps every
+    // click to the bbox top-left rather than dividing by zero.
+    unproject: (p) =>
+      scale === 0 ? { x: minX, y: minY } : { x: minX + (p.x - offsetX) / scale, y: minY + (p.y - offsetY) / scale },
   };
 };
 

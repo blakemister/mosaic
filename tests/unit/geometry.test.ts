@@ -825,6 +825,42 @@ describe('fitWorldRects', () => {
     expect(pM.width).toBeCloseTo(1920 * scale, 9); // 1536 DIP × 1.25 = 1920 physical, == A's width
     expect(pM.height).toBeCloseTo(1350 * scale, 9); // 960 DIP × 1.25 = 1200? height here is 1080×1.25=1350
   });
+
+  // ── unproject (F5 click-to-recenter inverse) ──────────────────────────────
+  it('unproject inverts project for a point — round-trips off the identity surface (mixed-DPI widths, world origin≠0)', () => {
+    const rects: WorldRect[] = [
+      { id: 'A', x: 1000, y: 0, width: 1920, height: 1080 },
+      { id: 'M', x: 2920, y: 0, width: 1920, height: 1350 }, // bbox x[1000,4840] y[0,1350]
+    ];
+    const fit = fitWorldRects(rects, { width: 200, height: 140 }, 6);
+    // project(worldPoint) → unproject(thatMapPoint) must return the SAME world point.
+    for (const w of [
+      { x: 1000, y: 0 },
+      { x: 4840, y: 1350 },
+      { x: 2920, y: 675 },
+      { x: 3000, y: 400 },
+    ]) {
+      const p = fit.project({ id: 'w', x: w.x, y: w.y, width: 0, height: 0 });
+      const back = fit.unproject({ x: p.left, y: p.top });
+      expect(back.x).toBeCloseTo(w.x, 6);
+      expect(back.y).toBeCloseTo(w.y, 6);
+    }
+  });
+
+  it('unproject maps the box center to the world-bbox center (absolute, not just a round-trip)', () => {
+    const A: WorldRect = { id: 'A', x: 0, y: 0, width: 1920, height: 1080 };
+    const box = { width: 180, height: 120 };
+    const fit = fitWorldRects([A], box, 6);
+    // The world bbox center projects to the box center, so unproject(box center) is it.
+    const center = fit.unproject({ x: box.width / 2, y: box.height / 2 });
+    expect(center.x).toBeCloseTo(960, 6); // (0 + 1920) / 2
+    expect(center.y).toBeCloseTo(540, 6); // (0 + 1080) / 2
+  });
+
+  it('unproject on a degenerate empty frame returns the origin (no divide-by-zero)', () => {
+    const fit = fitWorldRects([], { width: 180, height: 120 }, 6);
+    expect(fit.unproject({ x: 50, y: 50 })).toEqual({ x: 0, y: 0 });
+  });
 });
 
 // ── clampMenuAnchor (F7 add-menu anchor) ─────────────────────────────────────

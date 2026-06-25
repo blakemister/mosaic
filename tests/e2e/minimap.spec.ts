@@ -166,7 +166,8 @@ test('a double-click outside the map box reaches the canvas (overlay click-throu
   expect(containerPE).toBe('none');
 
   await setCamera(page, canvasId, { panX: 100_000, panY: 100_000, zoom: 1 }); // empty world region
-  const before = await nodeCount(page);
+  const keysBefore = await page.evaluate(() => Object.keys((window as unknown as MinimapWindow).__canvasState!().nodes));
+  const before = keysBefore.length;
   const win = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
   // Bottom-left: below the 36px bar, far from the bottom-right map box.
   await page.mouse.dblclick(Math.round(win.w * 0.18), Math.round(win.h * 0.82));
@@ -176,5 +177,39 @@ test('a double-click outside the map box reaches the canvas (overlay click-throu
   await menu.locator('[role="menuitem"]').first().click();
   await expect.poll(() => nodeCount(page)).toBe(before + 1);
 
+  // Remove the node spawned ~world 100k so it can't blow up a later test's minimap
+  // fit span (the click-to-recenter test below clicks a marker — a huge span makes
+  // that pixel-imprecise). Leaving spawned nodes around is a real cross-test leak.
+  const newId = (
+    await page.evaluate(() => Object.keys((window as unknown as MinimapWindow).__canvasState!().nodes))
+  ).find((k) => !keysBefore.includes(k));
+  if (newId) await removeNode(page, newId);
+  await setCamera(page, canvasId, { panX: 0, panY: 0, zoom: 1 }); // restore
+});
+
+// Click-to-recenter: clicking a node's marker inside the box pans this window's
+// camera so that node lands near the screen center. A far-out node is off-center
+// at the origin camera; one click on its marker brings it home.
+test('clicking a node marker recenters this window on that node', async () => {
+  await setCamera(page, canvasId, { panX: 0, panY: 0, zoom: 1 });
+  await addNode(page, { kind: 'terminal', id: 'mm-rc', canvasId, x: 5000, y: 3000, width: 800, height: 480, ptyId: 'mm-rc' });
+
+  const node = page.locator('[data-node-id="mm-rc"]');
+  const win = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  const distFromCenter = async (): Promise<number> => {
+    const b = await node.boundingBox();
+    if (!b) return Number.POSITIVE_INFINITY; // far off-screen / not laid out
+    return Math.hypot(b.x + b.width / 2 - win.w / 2, b.y + b.height / 2 - win.h / 2);
+  };
+  const before = await distFromCenter();
+  expect(before, 'the far node must start well off-center').toBeGreaterThan(400);
+
+  // Click the node's marker on the minimap → recenter this window on it.
+  await page.locator('[data-minimap-node="mm-rc"]').click();
+
+  // The node now sits near the window center.
+  await expect.poll(distFromCenter).toBeLessThan(260);
+
+  await removeNode(page, 'mm-rc');
   await setCamera(page, canvasId, { panX: 0, panY: 0, zoom: 1 }); // restore
 });

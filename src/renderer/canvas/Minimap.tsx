@@ -1,9 +1,9 @@
-import { type CSSProperties, useMemo } from 'react';
+import { type CSSProperties, type MouseEvent as ReactMouseEvent, useMemo } from 'react';
 import { canvasIds, minimapRects, viewForDisplay } from '@shared/canvas';
 import { fitWorldRects, screenToWorldPoint, type WorldRect } from '@shared/geometry';
 import { channelHue, color, microLabel } from '../styles/theme';
 import { GLASS_CSS, glassPanel } from '../styles/glass';
-import { useCanvasStore } from '../store';
+import { dispatchCanvas, useCanvasStore } from '../store';
 
 // The fixed map box (CSS px), bottom-right (F5-D2). A small frosted panel; glass
 // stays on THIS one element only, never on the per-node markers (perf invariant).
@@ -13,11 +13,12 @@ const PAD = 6; // matches fitWorldRects' default inset
 const MARKER_MIN = 3; // a marker is never smaller than this so a tiny/distant node stays visible
 
 /**
- * The bottom-corner minimap (F5): an always-on, read-only overview of THIS
- * window's canvas — faint outlines for every monitor on the canvas, a tinted
- * marker per terminal, and a bright rect for the world region this window is
- * currently looking at. Display-only in v1 (F5-D1): no click handler, no
- * `setCamera`, no store writes.
+ * The bottom-corner minimap (F5): an always-on overview of THIS window's canvas
+ * — faint outlines for every monitor on the canvas, a tinted marker per node, and
+ * a bright rect for the world region this window is currently looking at. Clicking
+ * inside the box RECENTERS this window's viewport on the world point under the
+ * click (via the shared camera, so every window of the canvas follows), unless the
+ * workspace is locked.
  *
  * Placement mirrors the AppBar overlay contract: the container is
  * `pointerEvents:'none'` (click-through) and only the map box opts back in, so the
@@ -71,15 +72,34 @@ export const Minimap = ({ displayId }: { displayId: string }) => {
 
   // One shared frame fitting content UNION viewport (F5-D4), so "you-are-here" is
   // always visible even when panned into empty space. One scale + one project
-  // closure for all three rect kinds (F5-AC1).
-  const { project } = fitWorldRects([...monitorRects, ...nodeRects, viewportRect], { width: MAP_W, height: MAP_H }, PAD);
+  // closure for all three rect kinds (F5-AC1); `unproject` is its inverse for the
+  // click-to-recenter below, so the click maps back through the SAME frame.
+  const { project, unproject } = fitWorldRects(
+    [...monitorRects, ...nodeRects, viewportRect],
+    { width: MAP_W, height: MAP_H },
+    PAD,
+  );
 
   const vp = project(viewportRect);
+
+  // Click-to-recenter: map the click (box-local CSS px) back to a world point, then
+  // solve the camera pan that lands it at THIS window's screen center, keeping zoom
+  // (the inverse of screenToWorldPoint at the center pixel — same solve as
+  // fitNodeCamera). Suppressed while locked, like every other viewport mutation.
+  const recenter = (e: ReactMouseEvent<HTMLDivElement>): void => {
+    if (scene.locked) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const world = unproject({ x: e.clientX - r.left, y: e.clientY - r.top });
+    const { zoom } = camera;
+    const panX = world.x - (innerW / 2 * scaleFactor + physicalOffset.x) / zoom;
+    const panY = world.y - (innerH / 2 * scaleFactor + physicalOffset.y) / zoom;
+    dispatchCanvas({ type: 'setCamera', canvasId: projection.canvasId, camera: { panX, panY, zoom } });
+  };
 
   return (
     <div data-minimap-container style={styles.container} aria-hidden>
       <style>{GLASS_CSS}</style>
-      <div data-minimap className="mosaic-glass" style={styles.box}>
+      <div data-minimap className="mosaic-glass" style={styles.box} onClick={recenter}>
         <span style={styles.label}>map</span>
 
         {/* Faint display-bounds outlines — one per monitor on this canvas. */}
@@ -152,10 +172,11 @@ const styles: Record<string, CSSProperties> = {
     // translucent barFill + backdrop blur + baked sheen + the 8px radius.
     ...glassPanel({ radius: 8 }),
     border: `1px solid ${color.line}`,
-    // The box is the only interactive surface; v1 has no handler, but opting in
-    // keeps the established overlay pattern (and lets the deferred click-to-recenter
-    // land without re-plumbing pointer events).
+    // The box is the only interactive surface (the container is click-through):
+    // opting back in lets the click-to-recenter handler fire while the empty
+    // padding around it stays a drag-through pan surface (F5-AC7).
     pointerEvents: 'auto',
+    cursor: 'pointer',
   },
   label: {
     ...microLabel, // already carries font.mono + uppercase tracking
