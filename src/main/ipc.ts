@@ -1,9 +1,22 @@
-import { BrowserWindow, ipcMain } from 'electron';
-import { CanvasChannel, PtyChannel } from '@shared/types';
-import type { PtyData, PtyExit, PtyInput, PtyResize, PtySpawnRequest } from '@shared/types';
+import { BrowserWindow, ipcMain, WebContentsView } from 'electron';
+import { BrowserChannel, CanvasChannel, PtyChannel } from '@shared/types';
+import type {
+  BrowserState,
+  PtyData,
+  PtyExit,
+  PtyInput,
+  PtyResize,
+  PtySpawnRequest,
+} from '@shared/types';
 import { isCanvasNode } from '@shared/canvas';
 import type { CanvasAction, DragState } from '@shared/canvas';
+import { assertHttpUrl, isDipRect, isNonEmptyString } from '@shared/ipc-guards';
 import { PtyManager } from './pty-manager';
+import {
+  WebContentsViewManager,
+  type GuestView,
+  type HostWindow,
+} from './web-contents-view-manager';
 import type { CanvasStore } from './canvas-store';
 
 /**
@@ -48,4 +61,92 @@ export const registerCanvasIpc = (store: CanvasStore): void => {
   ipcMain.on(CanvasChannel.SetEntered, (_event, entered: boolean) => store.setEntered(entered));
   ipcMain.on(CanvasChannel.SetLocked, (_event, locked: boolean) => store.setLocked(locked));
   ipcMain.on(CanvasChannel.SetDrag, (_event, drag: DragState | null) => store.setDrag(drag));
+};
+
+/**
+ * The STRICT guest config for a browser node's `WebContentsView`. It renders an
+ * arbitrary cross-origin site, so it is locked down to the floor: context
+ * isolation + sandbox on, all node integration off, web security on, and —
+ * CRITICALLY — **no preload**. The guest must NEVER receive the mosaic bridge
+ * (that would hand untrusted page code the entire main-process IPC surface);
+ * omitting `preload` is the single most important invariant here.
+ */
+const GUEST_WEB_PREFERENCES = {
+  contextIsolation: true,
+  sandbox: true,
+  nodeIntegration: false,
+  nodeIntegrationInSubFrames: false,
+  webSecurity: true,
+} as const;
+
+/**
+ * Wire the renderer↔WebContentsViewManager channels. Injects the REAL Electron
+ * bits (the `WebContentsView` factory + the window lookup) so the manager itself
+ * stays Electron-free and unit-testable. Returns the manager so main can destroy
+ * all views on quit. Every payload is validated at this boundary; an invalid one
+ * is dropped with a `console.warn` — a handler NEVER throws (a throw out of an
+ * `ipcMain.on` listener is uncaught and would crash main).
+ */
+export const registerBrowserIpc = (
+  getWindow: (displayId: string) => HostWindow | undefined,
+  broadcastToAll: (channel: string, payload: BrowserState) => void,
+): WebContentsViewManager => {
+  const manager = new WebContentsViewManager({
+    // Electron's WebContentsView is structurally a GuestView (loadURL, setBounds,
+    // the getters), but its overloaded `on` is wider than our narrow seam, so the
+    // real type is bridged through `unknown` here — the one place Electron meets
+    // the Electron-free manager.
+    createView: () =>
+      new WebContentsView({ webPreferences: GUEST_WEB_PREFERENCES }) as unknown as GuestView,
+    getWindow,
+    broadcast: (state) => broadcastToAll(BrowserChannel.State, state),
+  });
+
+  ipcMain.on(BrowserChannel.Create, (_event, req: unknown) => {
+    const r = req as { id?: unknown; url?: unknown };
+    if (!isNonEmptyString(r?.id)) {
+      console.warn('Mosaic: dropping browser:create with a missing/invalid id');
+      return;
+    }
+    try {
+      const url = assertHttpUrl(r.url); // throws on a non-http(s) url — caught here, never crashes main
+      manager.create({ id: r.id, url });
+    } catch (err) {
+      console.warn(`Mosaic: dropping browser:create — ${(err as Error).message}`);
+    }
+  });
+
+  ipcMain.on(BrowserChannel.Navigate, (_event, req: unknown) => {
+    const r = req as { id?: unknown; url?: unknown };
+    if (!isNonEmptyString(r?.id)) {
+      console.warn('Mosaic: dropping browser:navigate with a missing/invalid id');
+      return;
+    }
+    try {
+      const url = assertHttpUrl(r.url);
+      manager.navigate({ id: r.id, url });
+    } catch (err) {
+      console.warn(`Mosaic: dropping browser:navigate — ${(err as Error).message}`);
+    }
+  });
+
+  ipcMain.on(BrowserChannel.SetBounds, (_event, req: unknown) => {
+    const r = req as { id?: unknown; displayId?: unknown; rect?: unknown };
+    if (!isNonEmptyString(r?.id) || !isNonEmptyString(r?.displayId) || !isDipRect(r?.rect)) {
+      console.warn('Mosaic: dropping browser:set-bounds with an invalid payload');
+      return;
+    }
+    manager.setBounds({ id: r.id, displayId: r.displayId, rect: r.rect });
+  });
+
+  ipcMain.on(BrowserChannel.Destroy, (_event, req: unknown) => {
+    const r = req as { id?: unknown };
+    if (!isNonEmptyString(r?.id)) {
+      console.warn('Mosaic: dropping browser:destroy with a missing/invalid id');
+      return;
+    }
+    manager.destroy({ id: r.id });
+  });
+
+  return manager;
 };

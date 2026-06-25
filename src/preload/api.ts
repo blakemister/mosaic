@@ -1,5 +1,5 @@
-import { CanvasChannel, IpcChannel, PtyChannel } from '@shared/types';
-import type { MosaicApi, PtyData, PtyExit, Unsubscribe } from '@shared/types';
+import { BrowserChannel, CanvasChannel, IpcChannel, PtyChannel } from '@shared/types';
+import type { BrowserState, MosaicApi, PtyData, PtyExit, Unsubscribe } from '@shared/types';
 import type { Scene } from '@shared/canvas';
 
 /**
@@ -29,5 +29,12 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
     setEntered: (entered) => t.send(CanvasChannel.SetEntered, entered),
     setLocked: (locked) => t.send(CanvasChannel.SetLocked, locked),
     setDrag: (drag) => t.send(CanvasChannel.SetDrag, drag),
+  },
+  browser: {
+    create: (req) => t.send(BrowserChannel.Create, req),
+    navigate: (req) => t.send(BrowserChannel.Navigate, req),
+    setBounds: (req) => t.send(BrowserChannel.SetBounds, req),
+    destroy: (req) => t.send(BrowserChannel.Destroy, req),
+    onState: (listener) => t.on(BrowserChannel.State, (s) => listener(s as BrowserState)),
   },
 });

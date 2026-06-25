@@ -5,7 +5,8 @@ import type { DisplaySet } from '@shared/types';
 import { createCanvasState, DEFAULT_BEZEL_PX, type DisplayGeometry, type Scene } from '@shared/canvas';
 import { groupByCanvas } from '@shared/geometry';
 import { shouldEnterWorkspace } from '@shared/launch';
-import { registerCanvasIpc, registerPtyIpc } from './ipc';
+import { registerBrowserIpc, registerCanvasIpc, registerPtyIpc } from './ipc';
+import type { HostWindow } from './web-contents-view-manager';
 import { CanvasStore } from './canvas-store';
 import { DisplayManager } from './display-manager';
 import { WindowManager } from './window-manager';
@@ -83,14 +84,15 @@ void app.whenReady().then(() => {
   // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');
   const saved = loadLayout(layoutPath);
-  // The renderer push: fan the full scene out to every live window. A node
-  // straddling a seam must reach both windows, so the simplest correct thing is
-  // to send to all; each renderer mirrors it.
-  const broadcastScene = (scene: Scene): void => {
+  // The renderer push: fan a payload out to every live window. A node straddling
+  // a seam must reach both windows, so the simplest correct thing is to send to
+  // all; each renderer filters by id (scene mirror, pty output, browser state).
+  const broadcastToAll = (channel: string, payload: unknown): void => {
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send(CanvasChannel.State, scene);
+      if (!win.isDestroyed()) win.webContents.send(channel, payload);
     }
   };
+  const broadcastScene = (scene: Scene): void => broadcastToAll(CanvasChannel.State, scene);
   // First run shows the launch/control screen; returning users (a saved layout
   // exists) open straight into their workspace. The wordmark reopens it on
   // demand. Flip ALWAYS_SHOW_LAUNCH in @shared/launch to force it every launch.
@@ -179,6 +181,14 @@ void app.whenReady().then(() => {
   const windowManager = new WindowManager();
   windowManager.start(displayManager);
 
+  // Browser nodes: one out-of-process WebContentsView per node, hosted in the
+  // window the renderer routes its setBounds to. Needs windowManager.windows for
+  // the displayId→window lookup, so it is wired after the windows exist.
+  const browserManager = registerBrowserIpc(
+    (displayId) => windowManager.windows.get(displayId) as HostWindow | undefined,
+    broadcastToAll,
+  );
+
   // Keep assignments complete as monitors come and go; a replugged monitor
   // reclaims its saved canvas before the default fills any gaps.
   displayManager.onChange((set) => {
@@ -205,6 +215,7 @@ void app.whenReady().then(() => {
     if (saveTimer) clearTimeout(saveTimer);
     persistNow(); // flush the latest layout
     ptyManager.killAll();
+    browserManager.destroyAll();
     windowManager.dispose();
     displayManager.dispose();
   });

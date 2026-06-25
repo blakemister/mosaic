@@ -5,7 +5,8 @@
  * Canvas / Assignment in M2 / M3).
  */
 
-import type { CanvasAction, DragState, Scene } from './canvas';
+import type { CanvasAction, DragState, NodeId, Scene } from './canvas';
+import type { DipRect } from './ipc-guards';
 
 /** Renderer→main request/response channels (ipcRenderer.invoke / ipcMain.handle). */
 export const IpcChannel = {
@@ -106,6 +107,44 @@ export const CanvasChannel = {
 
 export type CanvasChannelName = (typeof CanvasChannel)[keyof typeof CanvasChannel];
 
+// ───────────────────────────── browser node ────────────────────────────────
+// A `browser` node owns one out-of-process `WebContentsView` in main, addressed
+// by a renderer-generated node id (DECISION §NODE-RENDER INTERFACE). Commands
+// flow renderer→main; the per-node State (url/title/nav flags) flows main→
+// renderer (broadcast to every window, each filters by node id). The view's
+// pixels are positioned by main from a `rect` the renderer alone evaluates —
+// main is a dumb applier, so it owns no transform math and cannot drift.
+
+export const BrowserChannel = {
+  /** renderer → main (send): create the view for a browser node + load its url. */
+  Create: 'browser:create',
+  /** renderer → main (send): navigate an existing view to a new (validated) url. */
+  Navigate: 'browser:navigate',
+  /** renderer → main (send): position the view (DIP rect) in a given window. */
+  SetBounds: 'browser:set-bounds',
+  /** renderer → main (send): destroy the view (ONLY on explicit removeNode). */
+  Destroy: 'browser:destroy',
+  /** main → renderer (send): a view's url/title/navigation state changed. */
+  State: 'browser:state',
+} as const;
+
+export type BrowserChannelName = (typeof BrowserChannel)[keyof typeof BrowserChannel];
+
+export type BrowserCreateRequest = { id: NodeId; url: string };
+export type BrowserNavigateRequest = { id: NodeId; url: string };
+export type BrowserSetBoundsRequest = { id: NodeId; displayId: string; rect: DipRect };
+export type BrowserDestroyRequest = { id: NodeId };
+
+/** A browser node's live state, pushed to renderers for header/nav-affordance UI. */
+export type BrowserState = {
+  id: NodeId;
+  url: string;
+  title: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  loading: boolean;
+};
+
 // ───────────────────────────── window.mosaic ───────────────────────────────
 
 /** The typed surface the preload exposes on `window.mosaic`. */
@@ -136,5 +175,17 @@ export type MosaicApi = {
     setLocked: (locked: boolean) => void;
     /** Set/clear the in-flight cross-window node drag (null ends it). */
     setDrag: (drag: DragState | null) => void;
+  };
+  browser: {
+    /** Create the view for a browser node + load its url (idempotent, fire-and-forget). */
+    create: (req: BrowserCreateRequest) => void;
+    /** Navigate an existing view to a new url (fire-and-forget). */
+    navigate: (req: BrowserNavigateRequest) => void;
+    /** Position the view (DIP rect) in a given window (fire-and-forget). */
+    setBounds: (req: BrowserSetBoundsRequest) => void;
+    /** Destroy the view — only on explicit removeNode (fire-and-forget). */
+    destroy: (req: BrowserDestroyRequest) => void;
+    /** Subscribe to a view's url/title/nav-state pushes; returns an unsubscribe. */
+    onState: (listener: (s: BrowserState) => void) => Unsubscribe;
   };
 };
