@@ -174,7 +174,8 @@ export type CanvasAction =
   | { type: 'addNode'; node: CanvasNode }
   | { type: 'moveNode'; id: NodeId; x: number; y: number }
   | { type: 'raiseNode'; id: NodeId }
-  | { type: 'removeNode'; id: NodeId };
+  | { type: 'removeNode'; id: NodeId }
+  | { type: 'removeCanvas'; canvasId: CanvasId; reassignTo: CanvasId };
 
 /**
  * Pure reducer: apply one action and return a NEW state, never mutating the
@@ -220,6 +221,24 @@ export const applyCanvasAction = (state: CanvasState, action: CanvasAction): Can
       const nodes = { ...state.nodes };
       delete nodes[action.id];
       return { ...state, nodes };
+    }
+    case 'removeCanvas': {
+      // Remove a whole canvas: reassign its monitors to `reassignTo`, drop its
+      // camera, and delete every node on it (main tears down those nodes' PTYs/views
+      // on this same action). reassignTo === canvasId is a no-op (would orphan it).
+      if (action.canvasId === action.reassignTo) return state;
+      const monitors = Object.entries(state.assignments).filter(([, c]) => c === action.canvasId);
+      const hasNodes = Object.values(state.nodes).some((n) => n.canvasId === action.canvasId);
+      if (monitors.length === 0 && !hasNodes && !(action.canvasId in state.cameras)) return state; // nothing to remove
+      const assignments = { ...state.assignments };
+      for (const [displayId] of monitors) assignments[displayId] = action.reassignTo;
+      const cameras = { ...state.cameras };
+      delete cameras[action.canvasId];
+      // The reassign target now hosts monitors, so it must have a camera.
+      if (monitors.length > 0 && !cameras[action.reassignTo]) cameras[action.reassignTo] = DEFAULT_CAMERA;
+      const nodes: Record<NodeId, CanvasNode> = {};
+      for (const [id, n] of Object.entries(state.nodes)) if (n.canvasId !== action.canvasId) nodes[id] = n;
+      return { ...state, assignments, cameras, nodes };
     }
   }
 };

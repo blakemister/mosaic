@@ -157,9 +157,9 @@ void app.whenReady().then(() => {
     broadcastToAll,
   );
 
-  // The canvas IPC owns the main-driven browser-view lifecycle (create on addNode,
-  // destroy on removeNode), so it takes the manager.
-  registerCanvasIpc(canvasStore, browserManager);
+  // The canvas IPC owns the main-driven owned-resource teardown on removeNode (an
+  // explicit node close): destroy the browser view / kill the terminal's PTY.
+  registerCanvasIpc(canvasStore, browserManager, ptyManager);
 
   // The startup restore above dispatched its addNodes INSIDE the batch, BEFORE
   // registerCanvasIpc was wired — so the main-driven create never fired for

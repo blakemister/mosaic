@@ -37,6 +37,14 @@ export const AppBar = ({ displayId }: { displayId: string }) => {
 
   const assign = (canvasId: string): void => dispatchCanvas({ type: 'assignMonitor', displayId, canvasId });
   const addCanvas = (): void => assign(nextCanvasId(order));
+  // Remove a whole canvas: its monitors fall back to the first OTHER canvas and its
+  // nodes (+ their PTYs/views) are torn down (main). Only offered when >1 canvas
+  // exists, so a monitor always has somewhere to go.
+  const canRemoveCanvas = order.length > 1;
+  const removeCanvas = (id: string): void => {
+    const reassignTo = order.find((c) => c !== id);
+    if (reassignTo) dispatchCanvas({ type: 'removeCanvas', canvasId: id, reassignTo });
+  };
 
   const lockLabel = locked ? 'Unlock — return to the infinite canvas' : 'Lock the view to a fixed default desktop';
 
@@ -89,22 +97,35 @@ export const AppBar = ({ displayId }: { displayId: string }) => {
           const active = id === current;
           const hue = channelHue(order.indexOf(id));
           return (
-            <button
-              key={id}
-              type="button"
-              className="mosaic-chip"
-              onClick={() => assign(id)}
-              aria-pressed={active}
-              style={{
-                ...styles.chip,
-                ...(active
-                  ? { background: hue, borderColor: hue, color: color.bg, fontWeight: 600 }
-                  : { borderColor: `${hue}55`, color: color.text }),
-              }}
-            >
-              {!active && <span aria-hidden style={{ ...styles.chipDot, background: hue }} />}
-              {id}
-            </button>
+            <span key={id} style={styles.canvasGroup}>
+              <button
+                type="button"
+                className="mosaic-chip"
+                onClick={() => assign(id)}
+                aria-pressed={active}
+                style={{
+                  ...styles.chip,
+                  ...(active
+                    ? { background: hue, borderColor: hue, color: color.bg, fontWeight: 600 }
+                    : { borderColor: `${hue}55`, color: color.text }),
+                }}
+              >
+                {!active && <span aria-hidden style={{ ...styles.chipDot, background: hue }} />}
+                {id}
+              </button>
+              {canRemoveCanvas && (
+                <button
+                  type="button"
+                  className="mosaic-chip-x"
+                  aria-label={`Remove canvas ${id}`}
+                  title={`Remove canvas ${id} (its monitors move to another canvas; its nodes close)`}
+                  onClick={() => removeCanvas(id)}
+                  style={styles.canvasX}
+                >
+                  ✕
+                </button>
+              )}
+            </span>
           );
         })}
         <button
@@ -149,7 +170,9 @@ const CSS = `
 .mosaic-brand, .mosaic-chip { transition: background .12s ease, border-color .12s ease, color .12s ease, opacity .12s ease; }
 .mosaic-brand:hover { background: rgba(255, 255, 255, 0.06); }
 .mosaic-chip:hover { border-color: rgba(255, 255, 255, 0.42); }
-.mosaic-brand:focus-visible, .mosaic-chip:focus-visible { outline: 2px solid ${color.accent}; outline-offset: 2px; }
+.mosaic-chip-x { transition: color .12s ease, opacity .12s ease; }
+.mosaic-chip-x:hover { color: ${color.text}; opacity: 1; }
+.mosaic-brand:focus-visible, .mosaic-chip:focus-visible, .mosaic-chip-x:focus-visible { outline: 2px solid ${color.accent}; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .mosaic-brand, .mosaic-chip { transition: none; } }
 ${GLASS_CSS}`;
 
@@ -252,6 +275,28 @@ const styles: Record<string, CSSProperties> = {
     borderStyle: 'dashed',
     borderColor: color.line,
     color: color.textDim,
+  },
+  canvasGroup: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 1,
+  },
+  canvasX: {
+    appearance: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 16,
+    height: 16,
+    padding: 0,
+    border: 'none',
+    borderRadius: 4,
+    background: 'transparent',
+    color: color.textDim,
+    fontSize: 9,
+    lineHeight: 1,
+    cursor: 'pointer',
+    opacity: 0.55,
   },
   lockGlyph: {
     fontSize: 11,

@@ -516,6 +516,22 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
             >
               <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
                 <span style={headerLabel}>{n.id.slice(0, 8)}</span>
+                <button
+                  type="button"
+                  aria-label="Close node"
+                  title="Close"
+                  style={closeButtonStyle}
+                  // A press on ✕ must not start a header drag or a node raise; the
+                  // click (after pointerup) dispatches the explicit close (removeNode),
+                  // which main turns into the owned-resource teardown (kill PTY / destroy view).
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dispatchCanvas({ type: 'removeNode', id: n.id });
+                  }}
+                >
+                  ✕
+                </button>
               </div>
               <div style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, bottom: 0 }}>
                 <Body id={bodyId} />
@@ -574,4 +590,23 @@ const headerLabel: CSSProperties = {
   fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
   color: '#e6e9ef',
   opacity: 0.65,
+};
+
+// The ✕ close affordance, pushed to the right end of the header (marginLeft:auto).
+const closeButtonStyle: CSSProperties = {
+  marginLeft: 'auto',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 18,
+  height: 18,
+  padding: 0,
+  border: 'none',
+  borderRadius: 4,
+  background: 'transparent',
+  color: '#e6e9ef',
+  opacity: 0.5,
+  fontSize: 11,
+  lineHeight: 1,
+  cursor: 'pointer',
 };

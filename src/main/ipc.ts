@@ -58,7 +58,7 @@ export const registerPtyIpc = (): PtyManager => {
  * reassignment must keep page state). So this handler is the one create/destroy
  * site, sitting on the same `addNode`/`removeNode` actions that mutate the store.
  */
-export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewManager): void => {
+export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewManager, pty: PtyManager): void => {
   ipcMain.handle(CanvasChannel.GetState, () => store.scene);
   ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => {
     // The renderer is untrusted, so every action variant is structurally validated
@@ -69,10 +69,16 @@ export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewMa
       console.warn(`Mosaic: dropping invalid canvas:action ${JSON.stringify((action as { type?: unknown })?.type)}`);
       return;
     }
-    // Read the node BEFORE dispatch (removeNode deletes it from the store), so we
-    // know whether the removed node was a browser node that owns a view to destroy.
-    const removedBrowser =
+    // Read the node BEFORE dispatch (removeNode deletes it), so we know what owned
+    // resource the removed node had to tear down (a browser view, a terminal's PTY).
+    const removedNode =
       action.type === 'removeNode' ? store.state.nodes[action.id] : undefined;
+    // removeCanvas deletes every node ON that canvas — capture them before dispatch
+    // so their owned resources (PTYs / browser views) are torn down too.
+    const removedCanvasNodes =
+      action.type === 'removeCanvas'
+        ? Object.values(store.state.nodes).filter((n) => n.canvasId === action.canvasId)
+        : [];
 
     store.dispatch(action);
 
@@ -96,8 +102,17 @@ export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewMa
       }
     }
 
-    // Main-driven destroy: tear the view down ONLY here, on an explicit removeNode.
-    if (removedBrowser?.kind === 'browser') browser.destroy({ id: removedBrowser.id });
+    // Explicit close (removeNode) tears down the node's owned resource — and ONLY
+    // here. A monitor reassignment dispatches assignMonitor (not removeNode) and a
+    // pane unmount dispatches nothing, so this never fires on reassignment/unmount:
+    // closing a node kills its PTY / destroys its WebContentsView; reassigning keeps them.
+    if (removedNode?.kind === 'browser') browser.destroy({ id: removedNode.id });
+    else if (removedNode?.kind === 'terminal') pty.kill(removedNode.ptyId);
+    // Tear down every node that was on a removed canvas (same explicit-close rule).
+    for (const n of removedCanvasNodes) {
+      if (n.kind === 'browser') browser.destroy({ id: n.id });
+      else if (n.kind === 'terminal') pty.kill(n.ptyId);
+    }
   });
   // Coerce the toggle payloads with `=== true` so a non-boolean from the untrusted
   // renderer can't reach the store as a truthy/falsy non-bool.
@@ -143,6 +158,8 @@ const isValidCanvasAction = (action: unknown): action is CanvasAction => {
     case 'raiseNode':
     case 'removeNode':
       return isNonEmptyString(a.id);
+    case 'removeCanvas':
+      return isNonEmptyString(a.canvasId) && isNonEmptyString(a.reassignTo);
     default:
       return false;
   }

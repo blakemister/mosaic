@@ -197,3 +197,26 @@ describe('isCanvasNode (IPC boundary guard for an untrusted renderer)', () => {
     expect(isCanvasNode('node')).toBe(false);
   });
 });
+
+describe('applyCanvasAction › removeCanvas', () => {
+  it('reassigns the canvas monitors to reassignTo, drops its camera, removes its nodes', () => {
+    let s = applyCanvasAction(createCanvasState(), { type: 'assignMonitor', displayId: 'd1', canvasId: 'main' });
+    s = applyCanvasAction(s, { type: 'assignMonitor', displayId: 'd2', canvasId: 'other' });
+    s = applyCanvasAction(s, { type: 'addNode', node: node('a', 'main') });
+    s = applyCanvasAction(s, { type: 'addNode', node: node('b', 'other') });
+    s = applyCanvasAction(s, { type: 'addNode', node: node('c', 'other') });
+
+    const next = applyCanvasAction(s, { type: 'removeCanvas', canvasId: 'other', reassignTo: 'main' });
+
+    expect(next.assignments).toEqual({ d1: 'main', d2: 'main' }); // d2 fell back to main
+    expect(next.cameras.other).toBeUndefined(); // the removed canvas's camera is gone
+    expect(Object.keys(next.nodes).sort()).toEqual(['a']); // only main's node survives
+    expect(next.cameras.main).toBeDefined(); // the fallback still has its camera
+  });
+
+  it('is a no-op (same reference) when reassignTo === canvasId or the canvas does not exist', () => {
+    const s = applyCanvasAction(createCanvasState(), { type: 'assignMonitor', displayId: 'd1', canvasId: 'main' });
+    expect(applyCanvasAction(s, { type: 'removeCanvas', canvasId: 'main', reassignTo: 'main' })).toBe(s);
+    expect(applyCanvasAction(s, { type: 'removeCanvas', canvasId: 'ghost', reassignTo: 'main' })).toBe(s);
+  });
+});
