@@ -83,8 +83,9 @@ const coerceNode = (raw: unknown): CanvasNode | null => {
       console.warn(`Mosaic: dropping browser node ${base.id} with missing or non-http(s) url`);
       return null;
     case 'files':
-      if (isNonEmptyString(r.cwd)) return { ...base, kind: 'files', cwd: r.cwd };
-      console.warn(`Mosaic: dropping files node ${base.id} with no cwd`);
+      // '' is valid (the sentinel for "the allowed root"), so accept any string cwd.
+      if (typeof r.cwd === 'string') return { ...base, kind: 'files', cwd: r.cwd };
+      console.warn(`Mosaic: dropping files node ${base.id} with a non-string cwd`);
       return null;
     case 'editor':
       return isNonEmptyString(r.path) ? { ...base, kind: 'editor', path: r.path } : { ...base, kind: 'editor' };

@@ -298,8 +298,12 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
       };
       if (kind === 'browser') {
         dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'browser', url: 'https://example.com' } });
+      } else if (kind === 'files') {
+        // `cwd: ''` ⇒ the allowed root (the home dir) — main maps the empty path, so
+        // the renderer needs no absolute root path it can't compute (T5.9).
+        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'files', cwd: '' } });
       } else {
-        // Only terminal is offered alongside browser in v1; files/editor land later.
+        // terminal is the fallthrough; editor lands in T5.10.
         dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'terminal', ptyId: id } });
       }
       setMenu(null);
@@ -508,6 +512,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           items={[
             { glyph: '>_', label: 'Terminal', sub: 'Claude Code session', onPick: () => spawn('terminal') },
             { glyph: '«»', label: 'Browser', sub: 'Web view', onPick: () => spawn('browser') },
+            { glyph: '▤', label: 'Files', sub: 'File browser', onPick: () => spawn('files') },
           ]}
         />
       )}

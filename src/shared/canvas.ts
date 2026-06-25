@@ -60,7 +60,7 @@ export const isCanvasNode = (v: unknown): v is CanvasNode => {
     case 'browser':
       return isNonEmptyString(n.url);
     case 'files':
-      return isNonEmptyString(n.cwd);
+      return typeof n.cwd === 'string'; // '' is valid — the sentinel for "the allowed root"
     case 'editor':
       return n.path === undefined || typeof n.path === 'string';
     default:

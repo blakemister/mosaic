@@ -5,7 +5,7 @@ import type { DisplaySet } from '@shared/types';
 import { createCanvasState, DEFAULT_BEZEL_PX, type DisplayGeometry, type Scene } from '@shared/canvas';
 import { groupByCanvas } from '@shared/geometry';
 import { shouldEnterWorkspace } from '@shared/launch';
-import { registerBrowserIpc, registerCanvasIpc, registerPtyIpc } from './ipc';
+import { registerBrowserIpc, registerCanvasIpc, registerFilesIpc, registerPtyIpc } from './ipc';
 import type { HostWindow } from './web-contents-view-manager';
 import { CanvasStore } from './canvas-store';
 import { DisplayManager } from './display-manager';
@@ -80,6 +80,9 @@ const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
 void app.whenReady().then(() => {
   registerIpc();
   const ptyManager = registerPtyIpc();
+  // Files nodes: stateless read-on-demand IPC rooted at the user's home dir. Every
+  // path is confined to this root in main before any fs call; nothing to reap.
+  registerFilesIpc(app.getPath('home'));
 
   // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');

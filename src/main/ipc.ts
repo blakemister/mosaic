@@ -1,7 +1,9 @@
 import { BrowserWindow, ipcMain, WebContentsView } from 'electron';
-import { BrowserChannel, CanvasChannel, PtyChannel } from '@shared/types';
+import { BrowserChannel, CanvasChannel, FilesChannel, PtyChannel } from '@shared/types';
 import type {
   BrowserState,
+  FilesReadDirResult,
+  FilesReadFileResult,
   PtyData,
   PtyExit,
   PtyInput,
@@ -11,6 +13,7 @@ import type {
 import { isCanvasNode } from '@shared/canvas';
 import type { CanvasAction, DragState } from '@shared/canvas';
 import { assertHttpUrl, isDipRect, isFiniteNumber, isNonEmptyString } from '@shared/ipc-guards';
+import { FilesManager } from './files-manager';
 import { PtyManager } from './pty-manager';
 import {
   WebContentsViewManager,
@@ -179,4 +182,37 @@ export const registerBrowserIpc = (
   // node (which would break it silently while the placeholder stays mounted).
 
   return manager;
+};
+
+/**
+ * Wire the renderer↔FilesManager channels (rooted at `root`, typically
+ * `app.getPath('home')`). Unlike pty/browser these are INVOKE (request/response):
+ * the handler's promise IS the read's result, so a validation failure or an `fs`
+ * error REJECTS the renderer's invoke — surfaced in the pane, never swallowed.
+ * Validation throws (which the invoke turns into a clean rejection) rather than the
+ * silent `console.warn` drop used for fire-and-forget `send` channels.
+ *
+ * Stateless (no FSWatcher, no per-node state), so nothing is returned to reap.
+ */
+export const registerFilesIpc = (root: string): void => {
+  const manager = new FilesManager(root);
+
+  ipcMain.handle(FilesChannel.ReadDir, (_event, req: unknown): FilesReadDirResult => {
+    const r = req as { id?: unknown; path?: unknown };
+    // An empty `path` is valid (it means the root), so only `id` must be non-empty
+    // and `path` must be a string. assertConfinedPath (in the manager) is the real
+    // gate — it rejects any traversal BEFORE the fs call.
+    if (!isNonEmptyString(r?.id) || typeof r?.path !== 'string') {
+      throw new Error('files:read-dir requires a non-empty id and a string path');
+    }
+    return manager.readDir(r.path);
+  });
+
+  ipcMain.handle(FilesChannel.ReadFile, (_event, req: unknown): FilesReadFileResult => {
+    const r = req as { id?: unknown; path?: unknown };
+    if (!isNonEmptyString(r?.id) || !isNonEmptyString(r?.path)) {
+      throw new Error('files:read-file requires a non-empty id and a non-empty path');
+    }
+    return manager.readFile(r.path);
+  });
 };

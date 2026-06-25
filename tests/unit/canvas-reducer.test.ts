@@ -170,6 +170,7 @@ describe('isCanvasNode (IPC boundary guard for an untrusted renderer)', () => {
     expect(isCanvasNode({ ...base, kind: 'terminal', ptyId: 'p' })).toBe(true);
     expect(isCanvasNode({ ...base, kind: 'browser', url: 'https://x.test' })).toBe(true);
     expect(isCanvasNode({ ...base, kind: 'files', cwd: 'C:/x' })).toBe(true);
+    expect(isCanvasNode({ ...base, kind: 'files', cwd: '' })).toBe(true); // '' = the allowed-root sentinel
     expect(isCanvasNode({ ...base, kind: 'editor', path: '/a/b.ts' })).toBe(true);
     expect(isCanvasNode({ ...base, kind: 'editor' })).toBe(true); // path optional (scratch buffer)
   });

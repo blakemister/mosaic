@@ -1,5 +1,13 @@
-import { BrowserChannel, CanvasChannel, IpcChannel, PtyChannel } from '@shared/types';
-import type { BrowserState, MosaicApi, PtyData, PtyExit, Unsubscribe } from '@shared/types';
+import { BrowserChannel, CanvasChannel, FilesChannel, IpcChannel, PtyChannel } from '@shared/types';
+import type {
+  BrowserState,
+  FilesReadDirResult,
+  FilesReadFileResult,
+  MosaicApi,
+  PtyData,
+  PtyExit,
+  Unsubscribe,
+} from '@shared/types';
 import type { Scene } from '@shared/canvas';
 
 /**
@@ -35,5 +43,9 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
     navigate: (req) => t.send(BrowserChannel.Navigate, req),
     setBounds: (req) => t.send(BrowserChannel.SetBounds, req),
     onState: (listener) => t.on(BrowserChannel.State, (s) => listener(s as BrowserState)),
+  },
+  files: {
+    readDir: (req) => t.invoke(FilesChannel.ReadDir, req) as Promise<FilesReadDirResult>,
+    readFile: (req) => t.invoke(FilesChannel.ReadFile, req) as Promise<FilesReadFileResult>,
   },
 });

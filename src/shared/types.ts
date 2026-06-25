@@ -146,6 +146,35 @@ export type BrowserState = {
   loading: boolean;
 };
 
+// ───────────────────────────── files node ──────────────────────────────────
+// A `files` node is a DOM file browser rooted at the main-process ROOT (the
+// user's home dir). Unlike pty/browser it is STATELESS: the renderer asks for a
+// directory listing or a file's contents on demand (renderer→main INVOKE), main
+// reads the disk and replies. There is no long-lived per-node main state, no
+// watcher, nothing to reap. Every path is confined to the root in main BEFORE any
+// `fs` call; an `fs` error rejects the invoke and surfaces in the pane.
+
+export const FilesChannel = {
+  /** renderer → main (invoke): list a directory's entries; resolves or rejects. */
+  ReadDir: 'files:read-dir',
+  /** renderer → main (invoke): read a file's text content; resolves or rejects. */
+  ReadFile: 'files:read-file',
+} as const;
+
+export type FilesChannelName = (typeof FilesChannel)[keyof typeof FilesChannel];
+
+/** Read a directory. An empty `path` means "the allowed root" (see files-manager). */
+export type FilesReadDirRequest = { id: NodeId; path: string };
+/** Read a file's UTF-8 text content. */
+export type FilesReadFileRequest = { id: NodeId; path: string };
+
+/** One entry in a directory listing — enough to render a row and navigate/open it. */
+export type DirEntry = { name: string; path: string; isDirectory: boolean };
+/** A directory listing: the resolved dir path + its entries. */
+export type FilesReadDirResult = { path: string; entries: DirEntry[] };
+/** A file's contents: the resolved file path + its UTF-8 text. */
+export type FilesReadFileResult = { path: string; content: string };
+
 // ───────────────────────────── window.mosaic ───────────────────────────────
 
 /** The typed surface the preload exposes on `window.mosaic`. */
@@ -186,5 +215,11 @@ export type MosaicApi = {
     setBounds: (req: BrowserSetBoundsRequest) => void;
     /** Subscribe to a view's url/title/nav-state pushes; returns an unsubscribe. */
     onState: (listener: (s: BrowserState) => void) => Unsubscribe;
+  };
+  files: {
+    /** List a directory's entries (empty path ⇒ the root). Rejects on an fs error. */
+    readDir: (req: FilesReadDirRequest) => Promise<FilesReadDirResult>;
+    /** Read a file's UTF-8 text. Rejects on an fs error (missing, too big, …). */
+    readFile: (req: FilesReadFileRequest) => Promise<FilesReadFileResult>;
   };
 };

@@ -12,10 +12,10 @@ export const MENU_W = 222;
 const MENU_CHROME_H = 12 + 26;
 /** One item row: 9 padding top + 32 tile + 9 padding bottom. */
 const MENU_ITEM_H = 50;
-/** The clamp box height for `n` items. v1 lists 2 (Terminal + Browser). */
+/** The clamp box height for `n` items. The list is Terminal + Browser + Files. */
 export const menuHeight = (itemCount: number): number => MENU_CHROME_H + MENU_ITEM_H * itemCount;
-/** Default box for the current item list (Terminal + Browser). */
-export const MENU_H = menuHeight(2);
+/** Default box for the current item list (Terminal + Browser + Files). */
+export const MENU_H = menuHeight(3);
 
 /** One pickable row in the menu — built as a list so it can grow past `Terminal`. */
 export type AddMenuItem = {

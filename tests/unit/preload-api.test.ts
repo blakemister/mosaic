@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMosaicApi, type IpcTransport } from '../../src/preload/api';
-import { CanvasChannel, IpcChannel, PtyChannel } from '../../src/shared/types';
+import { CanvasChannel, FilesChannel, IpcChannel, PtyChannel } from '../../src/shared/types';
 
 const mockTransport = () => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -70,5 +70,18 @@ describe('createMosaicApi', () => {
     expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetLocked, false);
     expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetDrag, drag);
     expect(transport.send).toHaveBeenCalledWith(CanvasChannel.SetDrag, null);
+  });
+
+  it('routes files.readDir / readFile through INVOKE (request/response, not send)', () => {
+    const { transport } = mockTransport();
+    const api = createMosaicApi(transport);
+
+    void api.files.readDir({ id: 'f1', path: '' });
+    void api.files.readFile({ id: 'f1', path: '/home/me/notes.txt' });
+
+    expect(transport.invoke).toHaveBeenCalledWith(FilesChannel.ReadDir, { id: 'f1', path: '' });
+    expect(transport.invoke).toHaveBeenCalledWith(FilesChannel.ReadFile, { id: 'f1', path: '/home/me/notes.txt' });
+    // INVOKE, never send — a files read is a round-trip whose reject surfaces in the pane.
+    expect(transport.send).not.toHaveBeenCalledWith(FilesChannel.ReadDir, expect.anything());
   });
 });
