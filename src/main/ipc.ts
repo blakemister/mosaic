@@ -12,7 +12,7 @@ import type {
 } from '@shared/types';
 import { isCanvasNode } from '@shared/canvas';
 import type { CanvasAction, DragState } from '@shared/canvas';
-import { assertHttpUrl, isDipRect, isFiniteNumber, isNonEmptyString } from '@shared/ipc-guards';
+import { isDipRect, isDragState, isFiniteNumber, isNonEmptyString } from '@shared/ipc-guards';
 import { FilesManager } from './files-manager';
 import { PtyManager } from './pty-manager';
 import {
@@ -61,25 +61,34 @@ export const registerPtyIpc = (): PtyManager => {
 export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewManager): void => {
   ipcMain.handle(CanvasChannel.GetState, () => store.scene);
   ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => {
-    // The renderer is untrusted: reject an addNode whose node fails the structural
-    // guard (e.g. an unknown kind), which would otherwise crash every window's render.
-    if (action?.type === 'addNode' && !isCanvasNode(action.node)) {
-      console.warn('Mosaic: rejecting addNode with an invalid node payload');
+    // The renderer is untrusted, so every action variant is structurally validated
+    // here before it reaches the reducer — a malformed payload (a non-finite camera,
+    // an empty id) is dropped with a warn (NEVER a throw out of an `ipcMain.on`
+    // listener, which is uncaught and crashes main), not dispatched into the store.
+    if (!isValidCanvasAction(action)) {
+      console.warn(`Mosaic: dropping invalid canvas:action ${JSON.stringify((action as { type?: unknown })?.type)}`);
       return;
     }
     // Read the node BEFORE dispatch (removeNode deletes it from the store), so we
     // know whether the removed node was a browser node that owns a view to destroy.
     const removedBrowser =
-      action?.type === 'removeNode' ? store.state.nodes[action.id] : undefined;
+      action.type === 'removeNode' ? store.state.nodes[action.id] : undefined;
 
     store.dispatch(action);
+
+    // A node removed mid-drag by ANOTHER window would strand scene.drag non-null
+    // globally (the dragging window only reaps its own listeners). Main is the
+    // single chokepoint: if the removed node was the one being dragged, end the drag.
+    if (action.type === 'removeNode' && store.scene.drag?.nodeId === action.id) {
+      store.setDrag(null);
+    }
 
     // Main-driven create, AFTER dispatch: the node is added to the store either way,
     // so a `create` throw (a hostile url) can't skip the dispatch and desync the
     // renderer (which already has the node optimistically) — a bad url just leaves
     // the node viewless. `create` is idempotent and runs synchronously here, before
     // any renderer processes the broadcast and pushes its first setBounds.
-    if (action?.type === 'addNode' && action.node.kind === 'browser') {
+    if (action.type === 'addNode' && action.node.kind === 'browser') {
       try {
         browser.create({ id: action.node.id, url: action.node.url });
       } catch (err) {
@@ -90,9 +99,53 @@ export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewMa
     // Main-driven destroy: tear the view down ONLY here, on an explicit removeNode.
     if (removedBrowser?.kind === 'browser') browser.destroy({ id: removedBrowser.id });
   });
-  ipcMain.on(CanvasChannel.SetEntered, (_event, entered: boolean) => store.setEntered(entered));
-  ipcMain.on(CanvasChannel.SetLocked, (_event, locked: boolean) => store.setLocked(locked));
-  ipcMain.on(CanvasChannel.SetDrag, (_event, drag: DragState | null) => store.setDrag(drag));
+  // Coerce the toggle payloads with `=== true` so a non-boolean from the untrusted
+  // renderer can't reach the store as a truthy/falsy non-bool.
+  ipcMain.on(CanvasChannel.SetEntered, (_event, entered: unknown) => store.setEntered(entered === true));
+  ipcMain.on(CanvasChannel.SetLocked, (_event, locked: unknown) => store.setLocked(locked === true));
+  ipcMain.on(CanvasChannel.SetDrag, (_event, drag: unknown) => {
+    if (!isDragState(drag)) {
+      console.warn('Mosaic: dropping canvas:set-drag with an invalid payload');
+      return;
+    }
+    store.setDrag(drag as DragState | null);
+  });
+};
+
+/**
+ * Structural guard for an inbound {@link CanvasAction}. The renderer is untrusted,
+ * so each variant's own fields are validated before dispatch: an `addNode` runs the
+ * full node guard (an unknown kind would crash every window's render), and the rest
+ * verify the finite numbers / non-empty ids the reducer assumes. An unknown `type`
+ * (or a non-object) is rejected. Pure; the caller drops a false with a `console.warn`.
+ */
+const isValidCanvasAction = (action: unknown): action is CanvasAction => {
+  if (typeof action !== 'object' || action === null) return false;
+  const a = action as Record<string, unknown>;
+  switch (a.type) {
+    case 'addNode':
+      return isCanvasNode(a.node);
+    case 'setCamera': {
+      const c = a.camera as Record<string, unknown> | undefined;
+      return (
+        isNonEmptyString(a.canvasId) &&
+        typeof c === 'object' &&
+        c !== null &&
+        isFiniteNumber(c.panX) &&
+        isFiniteNumber(c.panY) &&
+        isFiniteNumber(c.zoom)
+      );
+    }
+    case 'moveNode':
+      return isNonEmptyString(a.id) && isFiniteNumber(a.x) && isFiniteNumber(a.y);
+    case 'assignMonitor':
+      return isNonEmptyString(a.displayId) && isNonEmptyString(a.canvasId);
+    case 'raiseNode':
+    case 'removeNode':
+      return isNonEmptyString(a.id);
+    default:
+      return false;
+  }
 };
 
 /**
@@ -148,34 +201,9 @@ export const registerBrowserIpc = (
     broadcast: (state) => broadcastToAll(BrowserChannel.State, state),
   });
 
-  ipcMain.on(BrowserChannel.Create, (_event, req: unknown) => {
-    const r = req as { id?: unknown; url?: unknown };
-    if (!isNonEmptyString(r?.id)) {
-      console.warn('Mosaic: dropping browser:create with a missing/invalid id');
-      return;
-    }
-    try {
-      const url = assertHttpUrl(r.url); // throws on a non-http(s) url — caught here, never crashes main
-      manager.create({ id: r.id, url });
-    } catch (err) {
-      console.warn(`Mosaic: dropping browser:create — ${(err as Error).message}`);
-    }
-  });
-
-  ipcMain.on(BrowserChannel.Navigate, (_event, req: unknown) => {
-    const r = req as { id?: unknown; url?: unknown };
-    if (!isNonEmptyString(r?.id)) {
-      console.warn('Mosaic: dropping browser:navigate with a missing/invalid id');
-      return;
-    }
-    try {
-      const url = assertHttpUrl(r.url);
-      manager.navigate({ id: r.id, url });
-    } catch (err) {
-      console.warn(`Mosaic: dropping browser:navigate — ${(err as Error).message}`);
-    }
-  });
-
+  // No `browser:create`/`browser:navigate` handler: the view lifecycle is
+  // MAIN-driven (created/navigated on addNode in registerCanvasIpc), so the
+  // renderer never creates or navigates a view. Only setBounds is renderer-driven.
   ipcMain.on(BrowserChannel.SetBounds, (_event, req: unknown) => {
     const r = req as { id?: unknown; displayId?: unknown; rect?: unknown; zoom?: unknown };
     if (

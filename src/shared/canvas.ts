@@ -42,6 +42,23 @@ export type EditorNode = BaseNode & { kind: 'editor'; path?: string };
 export type CanvasNode = TerminalNode | BrowserNode | FilesNode | EditorNode;
 
 /**
+ * The kind-agnostic {@link BaseNode} shape check, shared verbatim by the IPC guard
+ * ({@link isCanvasNode}) and the persistence coercer (`coerceNode`): a non-empty
+ * `id`/`canvasId`, finite x/y/width/height, and POSITIVE size (no invisible 0×0
+ * zombies). Pure; the per-kind/variant logic stays at each call site (they diverge —
+ * the coercer injects a `ptyId` and requires an http url, the guard does not).
+ */
+export const isBaseNodeShape = (r: Record<string, unknown>): boolean =>
+  isNonEmptyString(r.id) &&
+  isNonEmptyString(r.canvasId) &&
+  isFiniteNumber(r.x) &&
+  isFiniteNumber(r.y) &&
+  isFiniteNumber(r.width) &&
+  isFiniteNumber(r.height) &&
+  r.width > 0 &&
+  r.height > 0;
+
+/**
  * Structural guard for a node arriving over IPC. The renderer is untrusted (it
  * runs arbitrary commands/sites), and `canvas:action` is dispatched into the
  * reducer with no validation, so an `addNode` with an unknown `kind` would land
@@ -51,9 +68,7 @@ export type CanvasNode = TerminalNode | BrowserNode | FilesNode | EditorNode;
 export const isCanvasNode = (v: unknown): v is CanvasNode => {
   if (typeof v !== 'object' || v === null) return false;
   const n = v as Record<string, unknown>;
-  if (!isNonEmptyString(n.id) || !isNonEmptyString(n.canvasId)) return false;
-  if (!isFiniteNumber(n.x) || !isFiniteNumber(n.y) || !isFiniteNumber(n.width) || !isFiniteNumber(n.height)) return false;
-  if (n.width <= 0 || n.height <= 0) return false;
+  if (!isBaseNodeShape(n)) return false;
   switch (n.kind) {
     case 'terminal':
       return isNonEmptyString(n.ptyId);
@@ -95,6 +110,15 @@ export const createCanvasState = (): CanvasState => ({
  * node crosses a seam). Raise it to model the physical frame gap between screens.
  */
 export const DEFAULT_BEZEL_PX = 0;
+
+/** Default spawn size for a new node, in world px (physical). Shared by every spawn
+ *  site — the add-menu (CanvasView), a file-open (FilesPane), and the per-monitor
+ *  seed (main/index) — so they can't drift apart. */
+export const DEFAULT_NODE_W = 800;
+export const DEFAULT_NODE_H = 480;
+
+/** A node's draggable header height, in world px. The body fills the box below it. */
+export const HEADER_H = 26;
 
 /** A display's geometry the renderer needs to place its world container. */
 export type DisplayGeometry = { id: string; bounds: Bounds; scaleFactor: number };

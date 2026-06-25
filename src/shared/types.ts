@@ -116,22 +116,19 @@ export type CanvasChannelName = (typeof CanvasChannel)[keyof typeof CanvasChanne
 // main is a dumb applier, so it owns no transform math and cannot drift.
 
 export const BrowserChannel = {
-  /** renderer → main (send): create the view for a browser node + load its url. */
-  Create: 'browser:create',
-  /** renderer → main (send): navigate an existing view to a new (validated) url. */
-  Navigate: 'browser:navigate',
   /** renderer → main (send): position the view (DIP rect) in a given window. */
   SetBounds: 'browser:set-bounds',
   /** main → renderer (send): a view's url/title/navigation state changed. */
   State: 'browser:state',
-  // No `destroy` channel: the view lifecycle is MAIN-driven (create/destroy on
-  // addNode/removeNode), so the renderer can never destroy a live node's view.
+  // No `create`/`navigate`/`destroy` channel: the view lifecycle is MAIN-driven
+  // (create/destroy on addNode/removeNode in registerCanvasIpc), so the renderer
+  // can never create, navigate, or destroy a live node's view out from under it.
 } as const;
 
 export type BrowserChannelName = (typeof BrowserChannel)[keyof typeof BrowserChannel];
 
+/** Main builds a browser node's view + loads its url on addNode (NOT renderer-driven). */
 export type BrowserCreateRequest = { id: NodeId; url: string };
-export type BrowserNavigateRequest = { id: NodeId; url: string };
 /** Position + content-zoom for a view. `zoom` is the page's `setZoomFactor`, so the
  *  page content scales physically with the canvas, not just the view box. */
 export type BrowserSetBoundsRequest = { id: NodeId; displayId: string; rect: DipRect; zoom: number };
@@ -207,10 +204,6 @@ export type MosaicApi = {
     setDrag: (drag: DragState | null) => void;
   };
   browser: {
-    /** Create the view for a browser node + load its url (idempotent, fire-and-forget). */
-    create: (req: BrowserCreateRequest) => void;
-    /** Navigate an existing view to a new url (fire-and-forget). */
-    navigate: (req: BrowserNavigateRequest) => void;
     /** Position the view (DIP rect) in a given window (fire-and-forget). */
     setBounds: (req: BrowserSetBoundsRequest) => void;
     /** Subscribe to a view's url/title/nav-state pushes; returns an unsubscribe. */

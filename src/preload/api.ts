@@ -39,8 +39,6 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
     setDrag: (drag) => t.send(CanvasChannel.SetDrag, drag),
   },
   browser: {
-    create: (req) => t.send(BrowserChannel.Create, req),
-    navigate: (req) => t.send(BrowserChannel.Navigate, req),
     setBounds: (req) => t.send(BrowserChannel.SetBounds, req),
     onState: (listener) => t.on(BrowserChannel.State, (s) => listener(s as BrowserState)),
   },

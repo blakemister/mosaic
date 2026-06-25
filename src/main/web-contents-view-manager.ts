@@ -1,11 +1,6 @@
 import { assertHttpUrl, isHttpUrl } from '@shared/ipc-guards';
 import type { DipRect } from '@shared/ipc-guards';
-import type {
-  BrowserCreateRequest,
-  BrowserNavigateRequest,
-  BrowserSetBoundsRequest,
-  BrowserState,
-} from '@shared/types';
+import type { BrowserCreateRequest, BrowserSetBoundsRequest, BrowserState } from '@shared/types';
 import type { NodeId } from '@shared/canvas';
 
 /**
@@ -121,17 +116,6 @@ export class WebContentsViewManager {
     this.#views.set(req.id, { view, displayId: null });
     wc.loadURL(url);
     this.#emit(req.id); // initial state so the renderer header has something to show
-  }
-
-  /** Navigate a view to a new url. Late navigate after destroy is a benign race — warn, don't crash. */
-  navigate(req: BrowserNavigateRequest): void {
-    const entry = this.#views.get(req.id);
-    if (!entry) {
-      console.warn(`WebContentsViewManager: navigate of unknown view "${req.id}" (already destroyed?)`);
-      return;
-    }
-    const url = assertHttpUrl(req.url);
-    entry.view.webContents.loadURL(url);
   }
 
   /**

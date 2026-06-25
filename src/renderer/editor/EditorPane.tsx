@@ -3,9 +3,10 @@ import { type CSSProperties, memo, useEffect, useRef } from 'react';
 // their own `.css` (e.g. `import './x.css'`) — Vite bundles that transitively,
 // so the editor renders fully styled with NO explicit CSS import here.
 import * as monaco from 'monaco-editor';
-import type { CanvasNode, EditorNode, NodeId } from '@shared/canvas';
-import { useCanvasStore } from '../store';
+import type { NodeId } from '@shared/canvas';
+import { useCanvasStore, useNodeOfKind } from '../store';
 import { color } from '../styles/theme';
+import { messageOf } from '../util';
 import { languageForPath as inferLanguage, staleModelIds } from './editor-model';
 // Side-effect import: wires `self.MonacoEnvironment.getWorker` to the Vite-bundled
 // workers. MUST run before the first `monaco.editor.create` below, so it is a
@@ -72,9 +73,19 @@ let reaperWired = false;
 const ensureModelReaper = (): void => {
   if (reaperWired) return;
   reaperWired = true;
+  // The store broadcasts on EVERY scene change — including every pan/zoom frame.
+  // The reaper only cares about the node MAP, so gate on its reference: skip unless
+  // `scene.canvas.nodes` actually changed (the reducer returns a new map only on
+  // add/move/raise/remove), so a camera frame never walks the models. (Zustand's
+  // plain `subscribe` has no selector overload without subscribeWithSelector, so we
+  // compare the prior nodes ref ourselves — simpler than adding store middleware.)
+  let prevNodes = useCanvasStore.getState().scene.canvas.nodes;
   useCanvasStore.subscribe((state) => {
+    const nodes = state.scene.canvas.nodes;
+    if (nodes === prevNodes) return;
+    prevNodes = nodes;
     if (MODELS.size === 0) return;
-    const present = new Set(Object.keys(state.scene.canvas.nodes));
+    const present = new Set(Object.keys(nodes));
     for (const id of staleModelIds(MODELS.keys(), present)) {
       MODELS.get(id)?.dispose();
       MODELS.delete(id);
@@ -84,11 +95,11 @@ const ensureModelReaper = (): void => {
 };
 
 const EditorPaneView = ({ id }: { id: NodeId }) => {
-  // This node's `path` from the mirrored scene (the pane only gets `id`). A
-  // narrow selector so the pane re-renders only when ITS node changes, not every
-  // camera frame. `path` absent ⇒ a scratch buffer.
-  const node = useCanvasStore((s) => s.scene.canvas.nodes[id]) as CanvasNode | undefined;
-  const editorPath = node?.kind === 'editor' ? (node as EditorNode).path : undefined;
+  // This node from the mirrored scene, narrowed to the editor variant (the pane
+  // only gets `id`). A narrow selector so the pane re-renders only when ITS node
+  // changes, not every camera frame. `path` absent ⇒ a scratch buffer.
+  const node = useNodeOfKind(id, 'editor');
+  const editorPath = node?.path;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -194,10 +205,6 @@ const EditorPaneView = ({ id }: { id: NodeId }) => {
 
   return <div ref={containerRef} style={bodyStyle} />;
 };
-
-/** Extract a readable message from an unknown rejection (mirrors FilesPane). */
-const messageOf = (err: unknown): string =>
-  err instanceof Error ? err.message : typeof err === 'string' ? err : 'failed to read';
 
 const bodyStyle: CSSProperties = {
   position: 'absolute',

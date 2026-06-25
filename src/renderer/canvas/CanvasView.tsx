@@ -8,7 +8,17 @@ import {
   useRef,
   useState,
 } from 'react';
-import { canvasIds, DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState, type NodeKind } from '@shared/canvas';
+import {
+  canvasIds,
+  DEFAULT_CAMERA,
+  DEFAULT_NODE_H as NODE_H,
+  DEFAULT_NODE_W as NODE_W,
+  HEADER_H,
+  viewForDisplay,
+  type CanvasNode,
+  type DragState,
+  type NodeKind,
+} from '@shared/canvas';
 import {
   clampMenuAnchor,
   fitNodeCamera,
@@ -27,9 +37,6 @@ import { useCamera } from './useCamera';
 import { useCameraAnimation } from './useCameraAnimation';
 import { NODE_BODIES } from './node-registry';
 
-const NODE_W = 800;
-const NODE_H = 480;
-const HEADER_H = 26;
 // F7 add-menu: the edge gutter the screen-space picker keeps from the viewport.
 const MENU_GUTTER = 8;
 
@@ -299,19 +306,30 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
         width: NODE_W,
         height: NODE_H,
       };
-      if (kind === 'browser') {
-        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'browser', url: 'https://example.com' } });
-      } else if (kind === 'files') {
-        // `cwd: ''` ⇒ the allowed root (the home dir) — main maps the empty path, so
-        // the renderer needs no absolute root path it can't compute (T5.9).
-        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'files', cwd: '' } });
-      } else if (kind === 'editor') {
-        // No `path` ⇒ a scratch buffer (T5.10). A files node opens a FILE by
-        // dispatching an editor node WITH a `path`; this menu spawn is the empty case.
-        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'editor' } });
-      } else {
-        // terminal is the fallthrough.
-        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'terminal', ptyId: id } });
+      // Exhaustive over NodeKind (no `default`): adding a 5th kind is a compile
+      // error here (the `never` guard), so a new kind can never silently fall
+      // through to a terminal — it must declare its own spawn arm.
+      switch (kind) {
+        case 'terminal':
+          dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'terminal', ptyId: id } });
+          break;
+        case 'browser':
+          dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'browser', url: 'https://example.com' } });
+          break;
+        case 'files':
+          // `cwd: ''` ⇒ the allowed root (the home dir) — main maps the empty path, so
+          // the renderer needs no absolute root path it can't compute (T5.9).
+          dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'files', cwd: '' } });
+          break;
+        case 'editor':
+          // No `path` ⇒ a scratch buffer (T5.10). A files node opens a FILE by
+          // dispatching an editor node WITH a `path`; this menu spawn is the empty case.
+          dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'editor' } });
+          break;
+        default: {
+          const _exhaustive: never = kind;
+          return _exhaustive;
+        }
       }
       setMenu(null);
     },

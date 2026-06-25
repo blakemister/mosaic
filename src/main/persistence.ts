@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Camera } from '@shared/geometry';
+import { isBaseNodeShape } from '@shared/canvas';
 import type { BaseNode, CanvasNode } from '@shared/canvas';
 import { isFiniteNumber, isHttpUrl, isNonEmptyString } from '@shared/ipc-guards';
 
@@ -69,11 +70,16 @@ export const fromFingerprintAssignments = (
 const coerceNode = (raw: unknown): CanvasNode | null => {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
-  const { id, canvasId, x, y, width, height } = r;
-  if (!isNonEmptyString(id) || !isNonEmptyString(canvasId)) return null;
-  if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(width) || !isFiniteNumber(height)) return null;
-  if (width <= 0 || height <= 0) return null; // a real node has positive size (no invisible 0×0 zombies)
-  const base: BaseNode = { id, canvasId, x, y, width, height };
+  if (!isBaseNodeShape(r)) return null;
+  // Narrowed by the shape check above; the base is re-built (typed) for the spread.
+  const base: BaseNode = {
+    id: r.id as string,
+    canvasId: r.canvasId as string,
+    x: r.x as number,
+    y: r.y as number,
+    width: r.width as number,
+    height: r.height as number,
+  };
   const ptyId = isNonEmptyString(r.ptyId) ? r.ptyId : base.id;
   switch (r.kind) {
     case 'browser':
@@ -105,6 +111,19 @@ const migrateNodes = (raw: unknown): CanvasNode[] => {
   for (const item of raw) {
     const node = coerceNode(item);
     if (node) out.push(node);
+  }
+  return out;
+};
+
+/** Keep only `fingerprint → canvasId` entries that are both non-empty strings — a
+ *  tampered/legacy layout could carry a non-string assignment value, which would
+ *  later restore a bogus canvas id (or crash a string op) if cast through. The
+ *  caller has already rejected a non-object/array map (else the launch screen is
+ *  suppressed over an empty workspace); this filters the surviving entries. */
+const coerceAssignments = (raw: Record<string, unknown>): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (isNonEmptyString(k) && isNonEmptyString(v)) out[k] = v;
   }
   return out;
 };
@@ -167,7 +186,7 @@ export const loadLayout = (path: string): PersistedLayout | null => {
   // v1 has no `nodes` key → migrateNodes(undefined) === []. v2 → validate + coerce.
   return {
     version: VERSION,
-    assignmentsByFingerprint: d.assignmentsByFingerprint as Record<string, string>,
+    assignmentsByFingerprint: coerceAssignments(d.assignmentsByFingerprint as Record<string, unknown>),
     cameras: coerceCameras(d.cameras),
     nodes: migrateNodes(d.nodes),
   };

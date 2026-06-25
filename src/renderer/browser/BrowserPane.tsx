@@ -1,7 +1,7 @@
 import { type CSSProperties, memo, useEffect, useState } from 'react';
 import type { NodeId } from '@shared/canvas';
 import type { BrowserState } from '@shared/types';
-import { color, font } from '../styles/theme';
+import { paneBodyStyle, paneStripStyle } from '../styles/theme';
 
 /**
  * The renderer body for a `browser` node. The REAL pixels are the native
@@ -49,30 +49,12 @@ const BrowserPaneView = ({ id }: { id: NodeId }) => {
   );
 };
 
-/** Transparent so the native overlay shows through; the strip is the only paint. */
-const bodyStyle: CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  background: 'transparent',
-};
+/** The shared pane body, but TRANSPARENT so the native overlay shows through (the
+ *  strip is the only DOM this pane paints). Only `background` is overridden (D3). */
+const bodyStyle: CSSProperties = { ...paneBodyStyle, background: 'transparent' };
 
-const stripStyle: CSSProperties = {
-  flex: '0 0 auto',
-  height: 18,
-  display: 'flex',
-  alignItems: 'center',
-  padding: '0 8px',
-  background: color.barFill,
-  borderBottom: `1px solid ${color.line}`,
-  color: color.textDim,
-  font: `11px ${font.sans}`,
-  whiteSpace: 'nowrap',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  userSelect: 'none',
-};
+/** The shared pane strip verbatim (D3) — height unified to 20 with the other panes. */
+const stripStyle = paneStripStyle;
 
 /**
  * Memoized on `id` (its only, stable prop): CanvasView re-renders on every

@@ -53,6 +53,20 @@ export const isHttpUrl = (value: unknown): boolean => {
   }
 };
 
+/**
+ * A {@link import('./canvas').DragState}: a non-empty `nodeId` plus finite world-
+ * space grab offsets, OR `null` (the sentinel that ends a drag). The renderer is
+ * untrusted, so the `canvas:set-drag` payload is validated here before it reaches
+ * the store — a malformed drag must never strand the scene's global `drag`.
+ * Structural (no import of the canvas type) to keep this module dependency-light.
+ */
+export const isDragState = (v: unknown): v is { nodeId: string; grabDX: number; grabDY: number } | null => {
+  if (v === null) return true;
+  if (typeof v !== 'object') return false;
+  const d = v as Record<string, unknown>;
+  return isNonEmptyString(d.nodeId) && isFiniteNumber(d.grabDX) && isFiniteNumber(d.grabDY);
+};
+
 /** The DIP rect a `WebContentsView.setBounds` consumes. */
 export type DipRect = { x: number; y: number; width: number; height: number };
 

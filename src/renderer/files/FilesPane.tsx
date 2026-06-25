@@ -1,11 +1,9 @@
 import { type CSSProperties, memo, useEffect, useMemo, useState } from 'react';
-import type { CanvasNode, FilesNode, NodeId } from '@shared/canvas';
+import { DEFAULT_NODE_H, DEFAULT_NODE_W, type NodeId } from '@shared/canvas';
 import type { DirEntry } from '@shared/types';
-import { useCanvasStore, dispatchCanvas } from '../store';
-import { color, font } from '../styles/theme';
-
-const NODE_W = 800;
-const NODE_H = 480;
+import { dispatchCanvas, useNodeOfKind } from '../store';
+import { color, font, paneBodyStyle, paneStripStyle } from '../styles/theme';
+import { messageOf } from '../util';
 
 /**
  * The renderer body for a `files` node — a DOM file tree/list (NOT a native
@@ -25,11 +23,11 @@ const NODE_H = 480;
  * raise still work; only the internal list scrolls.
  */
 const FilesPaneView = ({ id }: { id: NodeId }) => {
-  // Look up THIS node's seed cwd from the mirrored scene (the pane only gets `id`).
-  // `canvasId` + the node's world rect are read at open time to place the editor node.
-  const node = useCanvasStore((s) => s.scene.canvas.nodes[id]) as CanvasNode | undefined;
-  const filesNode = node?.kind === 'files' ? (node as FilesNode) : undefined;
-  const seedCwd = filesNode?.cwd ?? '';
+  // Look up THIS node from the mirrored scene, narrowed to the files variant (the
+  // pane only gets `id`). `canvasId` + the node's world rect are read at open time
+  // to place the editor node a file-open spawns.
+  const node = useNodeOfKind(id, 'files');
+  const seedCwd = node?.cwd ?? '';
 
   // The directory currently shown — a navigation cursor local to the pane (never in
   // Scene). `null` means "not navigated yet ⇒ use the node's seed cwd", so a node
@@ -71,7 +69,7 @@ const FilesPaneView = ({ id }: { id: NodeId }) => {
   // reject, but hiding the `..` row is the cleaner affordance). Uses a separator-
   // agnostic slice so it works for both Windows and POSIX paths.
   const parentPath = useMemo(() => parentOf(resolvedPath), [resolvedPath]);
-  const atRoot = parentPath === null || (filesNode && parentWouldEscape(resolvedPath, seedCwd));
+  const atRoot = parentPath === null || (node && parentWouldEscape(resolvedPath, seedCwd));
 
   const openEntry = (entry: DirEntry): void => {
     if (entry.isDirectory) {
@@ -94,8 +92,8 @@ const FilesPaneView = ({ id }: { id: NodeId }) => {
         canvasId: node.canvasId,
         x: node.x + 48,
         y: node.y + 48,
-        width: NODE_W,
-        height: NODE_H,
+        width: DEFAULT_NODE_W,
+        height: DEFAULT_NODE_H,
         path: filePath,
       },
     });
@@ -138,10 +136,6 @@ const sortEntries = (entries: DirEntry[]): DirEntry[] =>
     return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
   });
 
-/** Extract a readable Error message from an unknown rejection value. */
-const messageOf = (err: unknown): string =>
-  err instanceof Error ? err.message : typeof err === 'string' ? err : 'failed to read';
-
 /** The last path segment (folder/file name) for the header, sep-agnostic. */
 const displayPath = (p: string): string => {
   const parts = p.split(/[\\/]/).filter(Boolean);
@@ -166,29 +160,9 @@ const parentOf = (p: string | null): string | null => {
 const parentWouldEscape = (resolved: string | null, seedCwd: string): boolean =>
   seedCwd !== '' && resolved !== null && resolved === seedCwd;
 
-const bodyStyle: CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  background: color.bg,
-};
-
-const stripStyle: CSSProperties = {
-  flex: '0 0 auto',
-  height: 20,
-  display: 'flex',
-  alignItems: 'center',
-  padding: '0 10px',
-  background: color.barFill,
-  borderBottom: `1px solid ${color.line}`,
-  color: color.textDim,
-  font: `11px ${font.sans}`,
-  whiteSpace: 'nowrap',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  userSelect: 'none',
-};
+// Files body + strip are the shared pane chrome verbatim (D3) — no per-pane drift.
+const bodyStyle = paneBodyStyle;
+const stripStyle = paneStripStyle;
 
 const listStyle: CSSProperties = {
   flex: '1 1 auto',

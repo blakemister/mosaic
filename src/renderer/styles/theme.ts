@@ -95,3 +95,38 @@ export const microLabel: CSSProperties = {
   letterSpacing: '0.22em',
   textTransform: 'uppercase',
 };
+
+/**
+ * The shared node-body chrome — the absolute-fill, flex-column box a pane paints
+ * inside its node box (BrowserPane / FilesPane). `background` is the one axis the
+ * panes legitimately differ on (transparent for the native-overlay browser body,
+ * `color.bg` for the DOM files body), so each spreads this and overrides it.
+ */
+export const paneBodyStyle: CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  background: color.bg,
+};
+
+/**
+ * The shared thin header/url strip above a pane body (BrowserPane / FilesPane).
+ * Height unified to 20 (was drifting 18↔20 across panes). A pane spreads this and
+ * overrides nothing structural — it only supplies the strip's text content.
+ */
+export const paneStripStyle: CSSProperties = {
+  flex: '0 0 auto',
+  height: 20,
+  display: 'flex',
+  alignItems: 'center',
+  padding: '0 10px',
+  background: color.barFill,
+  borderBottom: `1px solid ${color.line}`,
+  color: color.textDim,
+  font: `11px ${font.sans}`,
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  userSelect: 'none',
+};

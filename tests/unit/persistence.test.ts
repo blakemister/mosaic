@@ -193,6 +193,21 @@ describe('migration ladder (v1 → v2)', () => {
     warn.mockRestore();
   });
 
+  it('drops an assignment whose value is not a non-empty string, keeping the valid ones', () => {
+    const path = join(dir, 'v2-bad-assignment.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 2,
+        // 'fp-bad' → a number, 'fp-empty' → '' (both invalid); 'fp-A' is the only keeper.
+        assignmentsByFingerprint: { 'fp-A': 'main', 'fp-bad': 42, 'fp-empty': '' },
+        cameras: {},
+      }),
+      'utf8',
+    );
+    expect(loadLayout(path)?.assignmentsByFingerprint).toEqual({ 'fp-A': 'main' });
+  });
+
   it('drops invalid cameras (an array map, or non-finite fields) instead of casting them through', () => {
     const arrPath = join(dir, 'v2-array-cameras.json');
     writeFileSync(arrPath, JSON.stringify({ version: 2, assignmentsByFingerprint: { 'fp-A': 'main' }, cameras: ['nope'] }), 'utf8');

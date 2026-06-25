@@ -2,7 +2,14 @@ import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { CanvasChannel, IpcChannel } from '@shared/types';
 import type { DisplaySet } from '@shared/types';
-import { createCanvasState, DEFAULT_BEZEL_PX, type DisplayGeometry, type Scene } from '@shared/canvas';
+import {
+  createCanvasState,
+  DEFAULT_BEZEL_PX,
+  DEFAULT_NODE_H,
+  DEFAULT_NODE_W,
+  type DisplayGeometry,
+  type Scene,
+} from '@shared/canvas';
 import { groupByCanvas } from '@shared/geometry';
 import { shouldEnterWorkspace } from '@shared/launch';
 import { registerBrowserIpc, registerCanvasIpc, registerFilesIpc, registerPtyIpc } from './ipc';
@@ -28,9 +35,6 @@ const ensureAssigned = (store: CanvasStore, set: DisplaySet): void => {
     }
   }
 };
-
-const NODE_W = 800;
-const NODE_H = 480;
 
 /** The physical display geometry renderers need to place their world containers. */
 const toGeometry = (set: DisplaySet): DisplayGeometry[] =>
@@ -69,8 +73,8 @@ const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
         canvasId,
         x: offset.x + 40,
         y: offset.y + 40,
-        width: NODE_W,
-        height: NODE_H,
+        width: DEFAULT_NODE_W,
+        height: DEFAULT_NODE_H,
         ptyId: id,
       },
     });
@@ -161,8 +165,15 @@ void app.whenReady().then(() => {
   // registerCanvasIpc was wired — so the main-driven create never fired for
   // restored browser nodes. Create their views once here so a persisted browser
   // node gets its WebContentsView on launch (create is idempotent).
+  //
+  // Gate on a LIVE canvas: only create the view for a browser node on a canvas
+  // some monitor is actually assigned to. A node on an unassigned canvas is never
+  // rendered by any window, so it would never get a setBounds — a live, never-
+  // positioned page burning a WebContents for nothing. Skip it; it stays viewless
+  // until (if ever) its canvas goes live and the node is re-added through the IPC.
+  const liveCanvasIds = new Set(Object.values(canvasStore.state.assignments));
   for (const node of Object.values(canvasStore.state.nodes)) {
-    if (node.kind !== 'browser') continue;
+    if (node.kind !== 'browser' || !liveCanvasIds.has(node.canvasId)) continue;
     try {
       browserManager.create({ id: node.id, url: node.url });
     } catch (err) {
