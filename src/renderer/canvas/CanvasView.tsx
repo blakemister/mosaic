@@ -119,22 +119,25 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   const pushOverlayBounds = useCallback(
     (c: Camera): void => {
       const { nodes, physicalOffset, scaleFactor } = stateRef.current;
-      // This window's visible world rect. A browser node's native overlay must be
-      // driven ONLY by the window(s) it is actually visible on — every monitor of a
-      // shared canvas has the node in `nodes` (canvas-scoped, not viewport-scoped),
-      // so without this filter each window would push a different rect (different
-      // physicalOffset/scaleFactor) for the same view every frame and it would thrash
-      // between them. A node fully on one monitor ⇒ exactly one pusher; a genuine
-      // seam-straddler ⇒ last-writer-wins (the v1 majority-window limitation — the
-      // other side shows the transparent placeholder until it crosses fully).
+      const browserNodes = nodes.filter((n) => n.kind === 'browser');
+      // Cheap exit for the common no-browser case so the per-frame rAF tween (SITE 2)
+      // doesn't run the prologue (2× screenToWorldPoint + iterate) for nothing.
+      if (browserNodes.length === 0 && Object.keys(overlayBoundsRef.current).length === 0) return;
+
+      // A browser node's native overlay is a SINGLE WebContentsView with one parent
+      // window. Every monitor of a shared canvas has the node in `nodes` (canvas-scoped,
+      // not viewport-scoped), so it must be driven by exactly ONE window or all of them
+      // re-parent it every frame and it thrashes. The owner is the window containing the
+      // node's CENTER: a node fully on one monitor ⇒ that monitor owns it; a seam-
+      // straddler ⇒ whichever side holds its center (the other shows the placeholder).
       const tl = screenToWorldPoint({ x: 0, y: 0 }, c, physicalOffset, scaleFactor);
       const br = screenToWorldPoint({ x: window.innerWidth, y: window.innerHeight }, c, physicalOffset, scaleFactor);
       const live = new Set<string>();
-      for (const n of nodes) {
-        if (n.kind !== 'browser') continue;
+      for (const n of browserNodes) {
         live.add(n.id); // track ALL browser ids so the reap only drops removed/retyped nodes
-        const onThisViewport = n.x < br.x && n.x + n.width > tl.x && n.y < br.y && n.y + n.height > tl.y;
-        if (!onThisViewport) continue;
+        const cx = n.x + n.width / 2;
+        const cy = n.y + n.height / 2;
+        if (cx < tl.x || cx >= br.x || cy < tl.y || cy >= br.y) continue; // this window doesn't own the node's center
         const rect = overlayBounds(n, c, physicalOffset, scaleFactor, HEADER_H);
         const zoom = overlayContentZoom(c, scaleFactor);
         window.mosaic.browser.setBounds({ id: n.id, displayId, rect, zoom });

@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, WebContentsView } from 'electron';
+import { BrowserWindow, ipcMain, session, WebContentsView } from 'electron';
 import { BrowserChannel, CanvasChannel, FilesChannel, PtyChannel } from '@shared/types';
 import type {
   BrowserState,
@@ -103,12 +103,18 @@ export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewMa
  * (that would hand untrusted page code the entire main-process IPC surface);
  * omitting `preload` is the single most important invariant here.
  */
+/** A dedicated session partition for ALL guest browser views, isolated from the
+ *  trusted host windows' default session — its cookies/storage/permissions can
+ *  never touch Mosaic's own. */
+const GUEST_PARTITION = 'guest:browser';
+
 const GUEST_WEB_PREFERENCES = {
   contextIsolation: true,
   sandbox: true,
   nodeIntegration: false,
   nodeIntegrationInSubFrames: false,
   webSecurity: true,
+  partition: GUEST_PARTITION,
 } as const;
 
 /**
@@ -123,6 +129,14 @@ export const registerBrowserIpc = (
   getWindow: (displayId: string) => HostWindow | undefined,
   broadcastToAll: (channel: string, payload: BrowserState) => void,
 ): WebContentsViewManager => {
+  // Lock the guest session down once (it backs every browser view): deny every
+  // permission request (camera/mic/geolocation/notifications/…) and block downloads
+  // — v1 browser nodes are view-only, so a hostile site can't write to disk or grab
+  // a device. Isolated from the trusted host windows' default session.
+  const guestSession = session.fromPartition(GUEST_PARTITION);
+  guestSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  guestSession.on('will-download', (event) => event.preventDefault());
+
   const manager = new WebContentsViewManager({
     // Electron's WebContentsView is structurally a GuestView (loadURL, setBounds,
     // the getters), but its overloaded `on` is wider than our narrow seam, so the
