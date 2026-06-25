@@ -1,6 +1,7 @@
 import { memo, type ComponentType, type CSSProperties } from 'react';
 import type { NodeId, NodeKind } from '@shared/canvas';
 import { TerminalPane } from '../terminal/TerminalPane';
+import { BrowserPane } from '../browser/BrowserPane';
 
 /**
  * A node's body component — fills its node box (below the header) and is keyed by
@@ -30,13 +31,13 @@ const makePlaceholder = (label: string): NodeBody =>
 /**
  * `kind → body`. **Exhaustive over {@link NodeKind}** — a `Record<NodeKind, …>`, so
  * adding a kind without a body here is a compile error. `terminal` is the real pane
- * (already `memo`'d on its id); `browser`/`files`/`editor` are placeholders until
- * T5.7 / T5.9 / T5.10 replace them (the browser body becomes a transparent
- * placeholder over the native `WebContentsView` overlay).
+ * (already `memo`'d on its id); `browser` is the real transparent body over the
+ * native `WebContentsView` overlay (T5.7); `files`/`editor` are placeholders until
+ * T5.9 / T5.10 replace them.
  */
 export const NODE_BODIES: Record<NodeKind, NodeBody> = {
   terminal: TerminalPane,
-  browser: makePlaceholder('Browser'),
+  browser: BrowserPane,
   files: makePlaceholder('Files'),
   editor: makePlaceholder('Editor'),
 };

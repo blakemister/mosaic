@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { canvasIds, DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState } from '@shared/canvas';
+import { canvasIds, DEFAULT_CAMERA, viewForDisplay, type CanvasNode, type DragState, type NodeKind } from '@shared/canvas';
 import {
   clampMenuAnchor,
   fitNodeCamera,
@@ -17,6 +17,8 @@ import {
   type Camera,
   type Point,
 } from '@shared/geometry';
+import { overlayBounds, overlayContentZoom } from '@shared/node-overlay';
+import type { DipRect } from '@shared/ipc-guards';
 import { shouldRaiseOnPointerDown } from '@shared/interaction';
 import { BAR_H, channelHue, color } from '../styles/theme';
 import { dispatchCanvas, useCanvasStore } from '../store';
@@ -65,9 +67,12 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   const view = useMemo(() => viewForDisplay(scene, displayId), [scene, displayId]);
   const canvasId = view?.canvasId;
   const camera = view?.camera ?? DEFAULT_CAMERA;
-  const physicalOffset = view?.physicalOffset ?? { x: 0, y: 0 };
+  // physicalOffset/nodes are memo'd on `view` so their fallback (`{0,0}` / `[]`)
+  // keeps a stable reference across renders that don't change the resolved view —
+  // otherwise the overlay-push effect (SITE 1) would re-fire on every render.
+  const physicalOffset = useMemo(() => view?.physicalOffset ?? { x: 0, y: 0 }, [view]);
   const scaleFactor = view?.scaleFactor ?? 1;
-  const nodes = view?.nodes ?? [];
+  const nodes = useMemo(() => view?.nodes ?? [], [view]);
   const locked = scene.locked;
 
   // F3 shift-pan: while a Shift-pan gesture owns the pointer the viewport cursor
@@ -97,6 +102,59 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
   useEffect(() => {
     stateRef.current = { canvasId, camera, physicalOffset, scaleFactor, nodes };
   });
+
+  // The last main-computed overlay rect per browser node — the read-only seam the
+  // DPI-alignment e2e asserts (the MAIN-applied rect, not the placeholder's
+  // boundingBox). Keyed to node id; entries for nodes that are no longer browser
+  // are reaped each push so a removed/retyped node can't leave a stale rect.
+  const overlayBoundsRef = useRef<Record<string, DipRect>>({});
+
+  // The browser overlay push — the renderer is the SOLE evaluator (main is a dumb
+  // applier that owns no transform math, so it cannot drift). ONE helper funnels
+  // BOTH camera-write sites (the steady-state React render and the focal-zoom rAF
+  // tween), so there is no second push site to forget. Reads the live view through
+  // stateRef so the tween (which doesn't re-render) always pushes against the
+  // current offset/scaleFactor; the camera is passed in so each site pushes the
+  // SAME camera it just wrote to the DOM (or the overlay lags the whole tween).
+  const pushOverlayBounds = useCallback(
+    (c: Camera): void => {
+      const { nodes, physicalOffset, scaleFactor } = stateRef.current;
+      // This window's visible world rect. A browser node's native overlay must be
+      // driven ONLY by the window(s) it is actually visible on — every monitor of a
+      // shared canvas has the node in `nodes` (canvas-scoped, not viewport-scoped),
+      // so without this filter each window would push a different rect (different
+      // physicalOffset/scaleFactor) for the same view every frame and it would thrash
+      // between them. A node fully on one monitor ⇒ exactly one pusher; a genuine
+      // seam-straddler ⇒ last-writer-wins (the v1 majority-window limitation — the
+      // other side shows the transparent placeholder until it crosses fully).
+      const tl = screenToWorldPoint({ x: 0, y: 0 }, c, physicalOffset, scaleFactor);
+      const br = screenToWorldPoint({ x: window.innerWidth, y: window.innerHeight }, c, physicalOffset, scaleFactor);
+      const live = new Set<string>();
+      for (const n of nodes) {
+        if (n.kind !== 'browser') continue;
+        live.add(n.id); // track ALL browser ids so the reap only drops removed/retyped nodes
+        const onThisViewport = n.x < br.x && n.x + n.width > tl.x && n.y < br.y && n.y + n.height > tl.y;
+        if (!onThisViewport) continue;
+        const rect = overlayBounds(n, c, physicalOffset, scaleFactor, HEADER_H);
+        const zoom = overlayContentZoom(c, scaleFactor);
+        window.mosaic.browser.setBounds({ id: n.id, displayId, rect, zoom });
+        overlayBoundsRef.current[n.id] = rect;
+      }
+      // Reap rects for ids that are no longer browser nodes (removed or retyped).
+      for (const id of Object.keys(overlayBoundsRef.current)) {
+        if (!live.has(id)) delete overlayBoundsRef.current[id];
+      }
+    },
+    [displayId],
+  );
+
+  // SITE 1 — the React render path: re-push on every steady-state camera/node/
+  // offset/scaleFactor change (pan, a node move/add/remove, a monitor reassign).
+  // Runs AFTER the stateRef-sync effect above (effects fire in declaration order),
+  // so it reads the just-committed view. The tween's per-frame pushes are SITE 2.
+  useEffect(() => {
+    pushOverlayBounds(camera);
+  }, [camera, nodes, physicalOffset, scaleFactor, pushOverlayBounds]);
 
   // Camera snapshot/restore on the lock transition (D1/D3), renderer-side so
   // `setLocked` stays a trivial bool flip. On false→true: snapshot the live
@@ -150,7 +208,11 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
       view.style.backgroundSize = `${cell}px ${cell}px`;
       view.style.backgroundPosition = `${t.translateX}px ${t.translateY}px`;
     }
-  }, []);
+    // SITE 2 — the focal-zoom tween writes the world transform with NO React
+    // render, so push the SAME camera to the native overlay right here or it lags
+    // the DOM the whole tween (a recorded re-open trigger for the browser kind).
+    pushOverlayBounds(c);
+  }, [pushOverlayBounds]);
 
   const commit = useCallback((c: Camera): void => {
     const { canvasId } = stateRef.current;
@@ -216,29 +278,34 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     setMenu({ screenX: anchor.x, screenY: anchor.y, world });
   };
 
-  // F7: spawn a terminal at the FROZEN double-click world point (NOT recomputed —
-  // F7-D3), offset so the draggable HEADER lands under the cursor (F7-D4: x left by
-  // HEADER_H, y up by half the header — both in world px, zoom-independent). A
-  // fresh uuid for both id + ptyId, default node size; appended last so it is
-  // highest under F4's insertion order (F7-D6). Then close the menu.
-  const spawnTerminal = useCallback((): void => {
-    if (!menu || !canvasId) return;
-    const id = crypto.randomUUID();
-    dispatchCanvas({
-      type: 'addNode',
-      node: {
-        kind: 'terminal',
+  // F7: spawn a node of `kind` at the FROZEN double-click world point (NOT
+  // recomputed — F7-D3), offset so the draggable HEADER lands under the cursor
+  // (F7-D4: x left by HEADER_H, y up by half the header — both in world px,
+  // zoom-independent). A fresh uuid id, default node size; appended last so it is
+  // highest under F4's insertion order (F7-D6). The variant's own resource field is
+  // set per kind (terminal → ptyId; browser → a neutral default url). Then close.
+  const spawn = useCallback(
+    (kind: NodeKind): void => {
+      if (!menu || !canvasId) return;
+      const id = crypto.randomUUID();
+      const base = {
         id,
         canvasId,
         x: menu.world.x - HEADER_H,
         y: menu.world.y - HEADER_H / 2,
         width: NODE_W,
         height: NODE_H,
-        ptyId: id,
-      },
-    });
-    setMenu(null);
-  }, [menu, canvasId]);
+      };
+      if (kind === 'browser') {
+        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'browser', url: 'https://example.com' } });
+      } else {
+        // Only terminal is offered alongside browser in v1; files/editor land later.
+        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'terminal', ptyId: id } });
+      }
+      setMenu(null);
+    },
+    [menu, canvasId],
+  );
 
   // F7: Escape dismisses the open menu (the keyboard end-path; AddMenu also handles
   // Escape while focused, but this covers the case focus has left the menu). Bound
@@ -372,7 +439,16 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     const w = window as unknown as { __diag?: () => unknown };
     w.__diag = () => {
       const { scaleFactor, physicalOffset, camera } = stateRef.current;
-      return { scaleFactor, physicalOffset, camera, innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+      return {
+        scaleFactor,
+        physicalOffset,
+        camera,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        // The MAIN-computed overlay rect per browser node (NOT the placeholder's
+        // boundingBox) — what the DPI-alignment e2e asserts across the 125% seam.
+        overlayBounds: overlayBoundsRef.current,
+      };
     };
     return () => {
       delete w.__diag;
@@ -430,7 +506,8 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           channelHue={channelHueValue}
           onDismiss={closeMenu}
           items={[
-            { glyph: '>_', label: 'Terminal', sub: 'Claude Code session', onPick: spawnTerminal },
+            { glyph: '>_', label: 'Terminal', sub: 'Claude Code session', onPick: () => spawn('terminal') },
+            { glyph: '«»', label: 'Browser', sub: 'Web view', onPick: () => spawn('browser') },
           ]}
         />
       )}

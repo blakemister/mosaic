@@ -10,7 +10,7 @@ import type {
 } from '@shared/types';
 import { isCanvasNode } from '@shared/canvas';
 import type { CanvasAction, DragState } from '@shared/canvas';
-import { assertHttpUrl, isDipRect, isNonEmptyString } from '@shared/ipc-guards';
+import { assertHttpUrl, isDipRect, isFiniteNumber, isNonEmptyString } from '@shared/ipc-guards';
 import { PtyManager } from './pty-manager';
 import {
   WebContentsViewManager,
@@ -46,8 +46,16 @@ export const registerPtyIpc = (): PtyManager => {
   return manager;
 };
 
-/** Wire the renderer↔CanvasStore channels: fetch the snapshot, dispatch actions. */
-export const registerCanvasIpc = (store: CanvasStore): void => {
+/**
+ * Wire the renderer↔CanvasStore channels: fetch the snapshot, dispatch actions.
+ *
+ * The browser view's lifecycle is MAIN-DRIVEN, keyed to the node id (doctrine #4),
+ * NOT mount-driven: the `WebContentsView` is created when the browser node is added
+ * and destroyed when it is removed — never on a placeholder unmount (a monitor
+ * reassignment must keep page state). So this handler is the one create/destroy
+ * site, sitting on the same `addNode`/`removeNode` actions that mutate the store.
+ */
+export const registerCanvasIpc = (store: CanvasStore, browser: WebContentsViewManager): void => {
   ipcMain.handle(CanvasChannel.GetState, () => store.scene);
   ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => {
     // The renderer is untrusted: reject an addNode whose node fails the structural
@@ -56,7 +64,28 @@ export const registerCanvasIpc = (store: CanvasStore): void => {
       console.warn('Mosaic: rejecting addNode with an invalid node payload');
       return;
     }
+    // Read the node BEFORE dispatch (removeNode deletes it from the store), so we
+    // know whether the removed node was a browser node that owns a view to destroy.
+    const removedBrowser =
+      action?.type === 'removeNode' ? store.state.nodes[action.id] : undefined;
+
     store.dispatch(action);
+
+    // Main-driven create, AFTER dispatch: the node is added to the store either way,
+    // so a `create` throw (a hostile url) can't skip the dispatch and desync the
+    // renderer (which already has the node optimistically) — a bad url just leaves
+    // the node viewless. `create` is idempotent and runs synchronously here, before
+    // any renderer processes the broadcast and pushes its first setBounds.
+    if (action?.type === 'addNode' && action.node.kind === 'browser') {
+      try {
+        browser.create({ id: action.node.id, url: action.node.url });
+      } catch (err) {
+        console.warn(`Mosaic: browser node create failed — ${(err as Error).message}`);
+      }
+    }
+
+    // Main-driven destroy: tear the view down ONLY here, on an explicit removeNode.
+    if (removedBrowser?.kind === 'browser') browser.destroy({ id: removedBrowser.id });
   });
   ipcMain.on(CanvasChannel.SetEntered, (_event, entered: boolean) => store.setEntered(entered));
   ipcMain.on(CanvasChannel.SetLocked, (_event, locked: boolean) => store.setLocked(locked));
@@ -131,22 +160,23 @@ export const registerBrowserIpc = (
   });
 
   ipcMain.on(BrowserChannel.SetBounds, (_event, req: unknown) => {
-    const r = req as { id?: unknown; displayId?: unknown; rect?: unknown };
-    if (!isNonEmptyString(r?.id) || !isNonEmptyString(r?.displayId) || !isDipRect(r?.rect)) {
+    const r = req as { id?: unknown; displayId?: unknown; rect?: unknown; zoom?: unknown };
+    if (
+      !isNonEmptyString(r?.id) ||
+      !isNonEmptyString(r?.displayId) ||
+      !isDipRect(r?.rect) ||
+      !isFiniteNumber(r?.zoom)
+    ) {
       console.warn('Mosaic: dropping browser:set-bounds with an invalid payload');
       return;
     }
-    manager.setBounds({ id: r.id, displayId: r.displayId, rect: r.rect });
+    manager.setBounds({ id: r.id, displayId: r.displayId, rect: r.rect, zoom: r.zoom });
   });
 
-  ipcMain.on(BrowserChannel.Destroy, (_event, req: unknown) => {
-    const r = req as { id?: unknown };
-    if (!isNonEmptyString(r?.id)) {
-      console.warn('Mosaic: dropping browser:destroy with a missing/invalid id');
-      return;
-    }
-    manager.destroy({ id: r.id });
-  });
+  // NB: there is no `browser:destroy` IPC channel — the view's lifecycle is
+  // MAIN-driven (created/destroyed on addNode/removeNode in registerCanvasIpc),
+  // so the renderer is never given a way to destroy a view out from under a live
+  // node (which would break it silently while the placeholder stays mounted).
 
   return manager;
 };

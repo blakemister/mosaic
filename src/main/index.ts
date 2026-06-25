@@ -135,7 +135,37 @@ void app.whenReady().then(() => {
     seedNodes(canvasStore, displayManager.displaySet);
     canvasStore.setDisplays(toGeometry(displayManager.displaySet));
   });
-  registerCanvasIpc(canvasStore);
+
+  // One frameless window per physical monitor, pinned to its bounds; reconciled
+  // on every hotplug/arrangement change with no restart (Checkpoint B).
+  const windowManager = new WindowManager();
+  windowManager.start(displayManager);
+
+  // Browser nodes: one out-of-process WebContentsView per node, hosted in the
+  // window the renderer routes its setBounds to. Needs windowManager.windows for
+  // the displayId→window lookup, so it is wired after the windows exist — and
+  // BEFORE registerCanvasIpc, which drives the view lifecycle off addNode/removeNode.
+  const browserManager = registerBrowserIpc(
+    (displayId) => windowManager.windows.get(displayId) as HostWindow | undefined,
+    broadcastToAll,
+  );
+
+  // The canvas IPC owns the main-driven browser-view lifecycle (create on addNode,
+  // destroy on removeNode), so it takes the manager.
+  registerCanvasIpc(canvasStore, browserManager);
+
+  // The startup restore above dispatched its addNodes INSIDE the batch, BEFORE
+  // registerCanvasIpc was wired — so the main-driven create never fired for
+  // restored browser nodes. Create their views once here so a persisted browser
+  // node gets its WebContentsView on launch (create is idempotent).
+  for (const node of Object.values(canvasStore.state.nodes)) {
+    if (node.kind !== 'browser') continue;
+    try {
+      browserManager.create({ id: node.id, url: node.url });
+    } catch (err) {
+      console.warn(`Mosaic: restoring browser node "${node.id}" failed — ${(err as Error).message}`);
+    }
+  }
 
   // Persist layout. Assignments are low-frequency + important → saved immediately;
   // cameras (pan/zoom) and node edits (add/move/remove/raise) are high-frequency → debounced.
@@ -175,19 +205,6 @@ void app.whenReady().then(() => {
     )
       scheduleSave();
   });
-
-  // One frameless window per physical monitor, pinned to its bounds; reconciled
-  // on every hotplug/arrangement change with no restart (Checkpoint B).
-  const windowManager = new WindowManager();
-  windowManager.start(displayManager);
-
-  // Browser nodes: one out-of-process WebContentsView per node, hosted in the
-  // window the renderer routes its setBounds to. Needs windowManager.windows for
-  // the displayId→window lookup, so it is wired after the windows exist.
-  const browserManager = registerBrowserIpc(
-    (displayId) => windowManager.windows.get(displayId) as HostWindow | undefined,
-    broadcastToAll,
-  );
 
   // Keep assignments complete as monitors come and go; a replugged monitor
   // reclaims its saved canvas before the default fills any gaps.

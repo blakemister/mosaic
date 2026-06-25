@@ -13,6 +13,8 @@ type FakeWebContents = GuestWebContents & {
   closed: boolean;
   loadedUrls: string[];
   windowOpenHandlerSet: boolean;
+  /** Every `setZoomFactor` call, so a test can assert the content-zoom was applied. */
+  zoomHistory: number[];
 };
 
 const makeWebContents = (overrides: Partial<{ url: string; title: string }> = {}): FakeWebContents => {
@@ -22,6 +24,7 @@ const makeWebContents = (overrides: Partial<{ url: string; title: string }> = {}
     closed: false,
     loadedUrls: [],
     windowOpenHandlerSet: false,
+    zoomHistory: [],
     loadURL(url) {
       this.loadedUrls.push(url);
     },
@@ -35,6 +38,9 @@ const makeWebContents = (overrides: Partial<{ url: string; title: string }> = {}
     getTitle: () => overrides.title ?? 'Example',
     canGoBack: () => false,
     canGoForward: () => false,
+    setZoomFactor(factor) {
+      this.zoomHistory.push(factor);
+    },
     close() {
       this.closed = true;
     },
@@ -139,7 +145,7 @@ describe('WebContentsViewManager', () => {
     const { manager } = harness();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(() =>
-      manager.setBounds({ id: 'ghost', displayId: 'd1', rect: { x: 0, y: 0, width: 10, height: 10 } }),
+      manager.setBounds({ id: 'ghost', displayId: 'd1', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 1 }),
     ).not.toThrow();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
@@ -152,10 +158,28 @@ describe('WebContentsViewManager', () => {
 
     manager.create({ id: 'n1', url: HTTPS });
     const rect = { x: 5, y: 7, width: 100, height: 200 };
-    manager.setBounds({ id: 'n1', displayId: 'd1', rect });
+    manager.setBounds({ id: 'n1', displayId: 'd1', rect, zoom: 1 });
 
     expect(win.added).toContain(views[0]);
     expect(views[0]!.boundsHistory).toEqual([rect]);
+  });
+
+  it('setBounds applies the content-zoom factor (page scales with the canvas)', () => {
+    const { manager, windows, views } = harness();
+    windows.set('d1', makeWindow());
+    manager.create({ id: 'n1', url: HTTPS });
+    manager.setBounds({ id: 'n1', displayId: 'd1', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 1.6 });
+    expect(views[0]!.webContents.zoomHistory).toEqual([1.6]);
+  });
+
+  it('setBounds clamps the content-zoom to Electron’s [0.25, 5] range', () => {
+    const { manager, windows, views } = harness();
+    windows.set('d1', makeWindow());
+    manager.create({ id: 'n1', url: HTTPS });
+    // A far zoom-out and an extreme zoom-in are both clamped so setZoomFactor never throws.
+    manager.setBounds({ id: 'n1', displayId: 'd1', rect: { x: 0, y: 0, width: 1, height: 1 }, zoom: 0.05 });
+    manager.setBounds({ id: 'n1', displayId: 'd1', rect: { x: 0, y: 0, width: 1, height: 1 }, zoom: 99 });
+    expect(views[0]!.webContents.zoomHistory).toEqual([0.25, 5]);
   });
 
   it('setBounds re-parents (removes from old window, adds to new) when displayId changes', () => {
@@ -166,8 +190,8 @@ describe('WebContentsViewManager', () => {
     windows.set('b', winB);
 
     manager.create({ id: 'n1', url: HTTPS });
-    manager.setBounds({ id: 'n1', displayId: 'a', rect: { x: 0, y: 0, width: 10, height: 10 } });
-    manager.setBounds({ id: 'n1', displayId: 'b', rect: { x: 1, y: 1, width: 10, height: 10 } });
+    manager.setBounds({ id: 'n1', displayId: 'a', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 1 });
+    manager.setBounds({ id: 'n1', displayId: 'b', rect: { x: 1, y: 1, width: 10, height: 10 }, zoom: 1 });
 
     expect(winA.added).toContain(views[0]);
     expect(winA.removed).toContain(views[0]); // detached from the old window on the cross
@@ -178,7 +202,7 @@ describe('WebContentsViewManager', () => {
     const { manager, views } = harness();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     manager.create({ id: 'n1', url: HTTPS });
-    manager.setBounds({ id: 'n1', displayId: 'missing', rect: { x: 0, y: 0, width: 10, height: 10 } });
+    manager.setBounds({ id: 'n1', displayId: 'missing', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 1 });
     expect(manager.size).toBe(1); // view not dropped
     expect(views[0]!.boundsHistory).toEqual([]); // no bounds applied (no host)
     expect(warn).toHaveBeenCalled();
@@ -190,7 +214,7 @@ describe('WebContentsViewManager', () => {
     const win = makeWindow();
     windows.set('d1', win);
     manager.create({ id: 'n1', url: HTTPS });
-    manager.setBounds({ id: 'n1', displayId: 'd1', rect: { x: 0, y: 0, width: 10, height: 10 } });
+    manager.setBounds({ id: 'n1', displayId: 'd1', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 1 });
 
     manager.destroy({ id: 'n1' });
     expect(views[0]!.webContents.closed).toBe(true);
@@ -209,7 +233,7 @@ describe('WebContentsViewManager', () => {
     windows.set('d1', win);
     manager.create({ id: 'a', url: HTTPS });
     manager.create({ id: 'b', url: 'https://b.test/' });
-    manager.setBounds({ id: 'a', displayId: 'd1', rect: { x: 0, y: 0, width: 10, height: 10 } });
+    manager.setBounds({ id: 'a', displayId: 'd1', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 1 });
     expect(manager.size).toBe(2);
 
     manager.destroyAll();
@@ -228,7 +252,7 @@ describe('WebContentsViewManager', () => {
     // re-issues create (idempotent no-op) and setBounds to the new window. None
     // of those drop the view; only an explicit destroy does.
     manager.create({ id: 'persist', url: HTTPS });
-    manager.setBounds({ id: 'persist', displayId: 'd9', rect: { x: 0, y: 0, width: 1, height: 1 } });
+    manager.setBounds({ id: 'persist', displayId: 'd9', rect: { x: 0, y: 0, width: 1, height: 1 }, zoom: 1 });
     expect(manager.size).toBe(1); // page state preserved across the "unmount"
 
     // Structural guarantee: the only methods that shrink the map are destroy*.

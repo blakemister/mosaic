@@ -2,10 +2,20 @@ import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type Poin
 import { color, font, microLabel } from '../styles/theme';
 import { GLASS_CSS, glassPanel } from '../styles/glass';
 
-/** Fixed menu box (CSS px). The clamp uses these so the panel never spills off
- *  screen; swap the height for a measured one once the item list grows (deferred). */
+/** Menu box (CSS px) — the clamp uses these so the panel never spills off screen.
+ *  Width is fixed; height grows with the item count so a multi-item panel isn't
+ *  clipped at the viewport edge. The constants below are the panel's actual paint
+ *  geometry (panel padding + header + per-item row), so the clamp box matches what
+ *  renders without a measured-DOM read. */
 export const MENU_W = 222;
-export const MENU_H = 96;
+/** Panel vertical padding (6 top + 6 bottom) + the "Add to canvas" header row. */
+const MENU_CHROME_H = 12 + 26;
+/** One item row: 9 padding top + 32 tile + 9 padding bottom. */
+const MENU_ITEM_H = 50;
+/** The clamp box height for `n` items. v1 lists 2 (Terminal + Browser). */
+export const menuHeight = (itemCount: number): number => MENU_CHROME_H + MENU_ITEM_H * itemCount;
+/** Default box for the current item list (Terminal + Browser). */
+export const MENU_H = menuHeight(2);
 
 /** One pickable row in the menu — built as a list so it can grow past `Terminal`. */
 export type AddMenuItem = {

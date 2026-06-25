@@ -122,18 +122,19 @@ export const BrowserChannel = {
   Navigate: 'browser:navigate',
   /** renderer → main (send): position the view (DIP rect) in a given window. */
   SetBounds: 'browser:set-bounds',
-  /** renderer → main (send): destroy the view (ONLY on explicit removeNode). */
-  Destroy: 'browser:destroy',
   /** main → renderer (send): a view's url/title/navigation state changed. */
   State: 'browser:state',
+  // No `destroy` channel: the view lifecycle is MAIN-driven (create/destroy on
+  // addNode/removeNode), so the renderer can never destroy a live node's view.
 } as const;
 
 export type BrowserChannelName = (typeof BrowserChannel)[keyof typeof BrowserChannel];
 
 export type BrowserCreateRequest = { id: NodeId; url: string };
 export type BrowserNavigateRequest = { id: NodeId; url: string };
-export type BrowserSetBoundsRequest = { id: NodeId; displayId: string; rect: DipRect };
-export type BrowserDestroyRequest = { id: NodeId };
+/** Position + content-zoom for a view. `zoom` is the page's `setZoomFactor`, so the
+ *  page content scales physically with the canvas, not just the view box. */
+export type BrowserSetBoundsRequest = { id: NodeId; displayId: string; rect: DipRect; zoom: number };
 
 /** A browser node's live state, pushed to renderers for header/nav-affordance UI. */
 export type BrowserState = {
@@ -183,8 +184,6 @@ export type MosaicApi = {
     navigate: (req: BrowserNavigateRequest) => void;
     /** Position the view (DIP rect) in a given window (fire-and-forget). */
     setBounds: (req: BrowserSetBoundsRequest) => void;
-    /** Destroy the view — only on explicit removeNode (fire-and-forget). */
-    destroy: (req: BrowserDestroyRequest) => void;
     /** Subscribe to a view's url/title/nav-state pushes; returns an unsubscribe. */
     onState: (listener: (s: BrowserState) => void) => Unsubscribe;
   };

@@ -42,10 +42,12 @@ export const overlayBounds = (
 };
 
 /**
- * The view's own content-zoom factor (`webContents.setZoomFactor`). PROVISIONAL:
- * whether page content matches the surrounding DOM's physical size at
- * `camera.zoom` vs `camera.zoom / scaleFactor` is resolved empirically on a real
- * 125% monitor when the browser node is built (T5.7). Until then this is the one
- * un-spiked transform claim; keep it isolated here so T5.7 changes exactly one line.
+ * The view's own content-zoom factor (`webContents.setZoomFactor`), so the page
+ * content scales physically WITH the canvas — not just the view box. The DOM nodes
+ * render through the world container's `scale(camera.zoom / scaleFactor)`, so the
+ * page must zoom by the SAME factor to be the same physical size as the terminals
+ * beside it. On a 125% monitor, `camera.zoom` alone renders the page 25% oversized
+ * (it ignores the `/ scaleFactor` the rest of the canvas applies).
  */
-export const overlayContentZoom = (camera: Camera, _scaleFactor: number): number => camera.zoom;
+export const overlayContentZoom = (camera: Camera, scaleFactor: number): number =>
+  camera.zoom / scaleFactor;

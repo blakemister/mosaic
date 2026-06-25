@@ -282,9 +282,10 @@ test.describe('add-menu (single window)', () => {
     const focusedRole = await page.evaluate(() => document.activeElement?.getAttribute('role'));
     expect(focusedRole).toBe('menuitem');
 
-    // ArrowDown wraps to the same single item; Enter activates the focused item.
+    // ArrowDown moves to the next item (Terminal → Browser); Enter activates the
+    // focused item, spawning exactly one node.
     await page.keyboard.press('ArrowDown');
-    await expect(menuItem(page).first()).toBeFocused();
+    await expect(menuItem(page).nth(1)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect.poll(() => nodeCount(page)).toBe(before + 1);
     await expect(menu(page)).toHaveCount(0);

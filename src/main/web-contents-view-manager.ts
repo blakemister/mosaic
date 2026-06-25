@@ -30,6 +30,10 @@ export type GuestWebContents = {
   getTitle: () => string;
   canGoBack: () => boolean;
   canGoForward: () => boolean;
+  /** Scale the page's content (CSS px → physical px), so the page zooms WITH the
+   *  canvas. Electron clamps to [0.25, 5]; we clamp before the call so an
+   *  out-of-range camera zoom can't throw. */
+  setZoomFactor: (factor: number) => void;
   close: () => void;
 };
 
@@ -59,6 +63,13 @@ export type WebContentsViewManagerDeps = {
 
 /** A tracked view plus the displayId of the window it is currently attached to. */
 type Entry = { view: GuestView; displayId: string | null };
+
+/** Electron's `setZoomFactor` range. A camera zoom outside it (a far zoom-out, or
+ *  an extreme zoom-in) is clamped so the call never throws on the hot path. */
+const MIN_ZOOM_FACTOR = 0.25;
+const MAX_ZOOM_FACTOR = 5;
+const clampZoom = (z: number): number =>
+  Number.isFinite(z) ? Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, z)) : 1;
 
 export class WebContentsViewManager {
   readonly #views = new Map<NodeId, Entry>();
@@ -154,6 +165,9 @@ export class WebContentsViewManager {
     }
 
     entry.view.setBounds(req.rect);
+    // Content-zoom AFTER positioning: the page scales physically with the canvas,
+    // not just the view box. Clamped to Electron's range so it never throws.
+    entry.view.webContents.setZoomFactor(clampZoom(req.zoom));
   }
 
   /**

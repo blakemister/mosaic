@@ -34,7 +34,6 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
     create: (req) => t.send(BrowserChannel.Create, req),
     navigate: (req) => t.send(BrowserChannel.Navigate, req),
     setBounds: (req) => t.send(BrowserChannel.SetBounds, req),
-    destroy: (req) => t.send(BrowserChannel.Destroy, req),
     onState: (listener) => t.on(BrowserChannel.State, (s) => listener(s as BrowserState)),
   },
 });

@@ -51,8 +51,13 @@ describe('overlayBounds', () => {
   });
 });
 
-describe('overlayContentZoom (provisional)', () => {
-  it('returns camera.zoom until the 125%-monitor spike resolves it (T5.7)', () => {
-    expect(overlayContentZoom({ panX: 0, panY: 0, zoom: 1.5 }, 1.25)).toBe(1.5);
+describe('overlayContentZoom', () => {
+  it('matches the canvas physical scale: camera.zoom / scaleFactor (not camera.zoom)', () => {
+    // On a 125% monitor at zoom 1.5 the page must zoom by 1.5/1.25 = 1.2 to be the
+    // same physical size as the DOM nodes (which render at scale(1.5/1.25)).
+    expect(overlayContentZoom({ panX: 0, panY: 0, zoom: 1.5 }, 1.25)).toBeCloseTo(1.2, 9);
+    expect(overlayContentZoom({ panX: 0, panY: 0, zoom: 1.5 }, 1.25)).not.toBe(1.5);
+    // At scaleFactor 1 it is just the camera zoom.
+    expect(overlayContentZoom({ panX: 0, panY: 0, zoom: 2 }, 1)).toBe(2);
   });
 });
