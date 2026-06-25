@@ -85,8 +85,9 @@ const clickNodeStrip = async (
   const node = page.locator(`[data-node-id="${nodeId}"]`);
   const box = await node.boundingBox();
   if (!box) throw new Error(`${nodeId} has no bounding box`);
-  // Strip-relative position (within the node's own rendered box, scale-agnostic).
-  const x = side === 'left' ? 12 : box.width - 12;
+  // Strip-relative position (within the node's own rendered box). The right strip
+  // stops short of the far-right ✕ close button (which carves out the header corner).
+  const x = side === 'left' ? 12 : box.width - 40;
   await node.click({
     position: { x, y: HEADER_H / 2 },
     button: opts.button ?? 'left',
@@ -172,7 +173,7 @@ test.describe('click-to-raise (single window)', () => {
     const box = await page.locator(`[data-node-id="${front}"]`).boundingBox();
     if (!box) throw new Error('front node has no bounding box');
     const xBefore = (await readCanvas(page)).nodes[front]!.x;
-    await page.mouse.move(box.x + box.width - 12, box.y + 13); // header (top 26px), right strip
+    await page.mouse.move(box.x + box.width - 40, box.y + 13); // header right strip, LEFT of the ✕ close button
     await page.mouse.down();
     await page.mouse.up();
     await expect.poll(() => nodeKeys(page).then((k) => k[k.length - 1])).toBe(front);
