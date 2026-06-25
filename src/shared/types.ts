@@ -156,6 +156,8 @@ export const FilesChannel = {
   ReadDir: 'files:read-dir',
   /** renderer → main (invoke): read a file's text content; resolves or rejects. */
   ReadFile: 'files:read-file',
+  /** renderer → main (invoke): write UTF-8 text to a file (confined); resolves or rejects. */
+  WriteFile: 'files:write',
 } as const;
 
 export type FilesChannelName = (typeof FilesChannel)[keyof typeof FilesChannel];
@@ -164,6 +166,9 @@ export type FilesChannelName = (typeof FilesChannel)[keyof typeof FilesChannel];
 export type FilesReadDirRequest = { id: NodeId; path: string };
 /** Read a file's UTF-8 text content. */
 export type FilesReadFileRequest = { id: NodeId; path: string };
+/** Write UTF-8 `content` to `path` (the editor's Ctrl+S). The path is confined to
+ *  the root in main BEFORE the write, exactly like a read. */
+export type FilesWriteRequest = { id: NodeId; path: string; content: string };
 
 /** One entry in a directory listing — enough to render a row and navigate/open it. */
 export type DirEntry = { name: string; path: string; isDirectory: boolean };
@@ -171,6 +176,8 @@ export type DirEntry = { name: string; path: string; isDirectory: boolean };
 export type FilesReadDirResult = { path: string; entries: DirEntry[] };
 /** A file's contents: the resolved file path + its UTF-8 text. */
 export type FilesReadFileResult = { path: string; content: string };
+/** The result of a write: the resolved (confined) path that was written. */
+export type FilesWriteResult = { path: string };
 
 // ───────────────────────────── window.mosaic ───────────────────────────────
 
@@ -214,5 +221,7 @@ export type MosaicApi = {
     readDir: (req: FilesReadDirRequest) => Promise<FilesReadDirResult>;
     /** Read a file's UTF-8 text. Rejects on an fs error (missing, too big, …). */
     readFile: (req: FilesReadFileRequest) => Promise<FilesReadFileResult>;
+    /** Write UTF-8 text to a file (confined). Rejects on an fs error / oversize. */
+    write: (req: FilesWriteRequest) => Promise<FilesWriteResult>;
   };
 };

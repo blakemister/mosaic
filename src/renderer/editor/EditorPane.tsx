@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, useEffect, useRef } from 'react';
+import { type CSSProperties, memo, useEffect, useRef, useState } from 'react';
 // `monaco-editor` resolves to its ESM `editor.main.js`, whose modules import
 // their own `.css` (e.g. `import './x.css'`) — Vite bundles that transitively,
 // so the editor renders fully styled with NO explicit CSS import here.
@@ -21,11 +21,12 @@ import './monaco-setup';
  * wrapper-bound canvas gestures, so raise/drag/pan still work; Monaco owns its
  * own keyboard/mouse inside the editor body.
  *
- * SCOPE (T5.10): open + edit text in memory; the model survives a React unmount;
- * it reflows on node resize; clicks land on the correct character under the
- * canvas's `scale()`. SAVE-to-disk is a deferred follow-up — there is NO write
- * IPC; the editor opens a `path` via the existing `files.readFile` and never
- * writes back.
+ * SCOPE: open + edit text in memory; the model survives a React unmount; it
+ * reflows on node resize; clicks land on the correct character under the canvas's
+ * `scale()`. SAVE-to-disk is wired — Ctrl+S (the `mosaic.save` action) writes the
+ * buffer back through the confined `files.write` IPC, and a corner dot shows
+ * unsaved state, tracked against Monaco's `alternativeVersionId` so undoing back to
+ * the saved content clears it. A path-less scratch buffer has no save target.
  *
  * Model lifecycle (the crux — see {@link MODELS}): the `ITextModel` lives in a
  * MODULE-SCOPE map keyed by node id, OUTSIDE React. A placeholder unmount (e.g.
@@ -47,6 +48,14 @@ const MODELS = new Map<NodeId, monaco.editor.ITextModel>();
 // each readFile the node — benign, the read is idempotent and each window holds its
 // own model; cross-window read-dedup would need main-side coordination, a follow-up).
 const LOADING = new Set<NodeId>();
+
+// node id → the model's `alternativeVersionId` at the last save (or successful
+// initial load) — the baseline the dirty dot compares the live buffer against.
+// Module scope so it survives a pane unmount alongside MODELS (reaped with the
+// model). No entry ⇒ no known-saved baseline yet (still loading, a load FAILED, or
+// a path-less scratch buffer), which also gates `save` so a failed-load error
+// buffer can never overwrite the file it couldn't read.
+const SAVED_VERSION = new Map<NodeId, number>();
 
 /** Infer a Monaco language id for a path from Monaco's OWN registered languages,
  *  so it tracks whatever the bundle ships. Delegates to the pure, tested
@@ -90,6 +99,7 @@ const ensureModelReaper = (): void => {
       MODELS.get(id)?.dispose();
       MODELS.delete(id);
       LOADING.delete(id);
+      SAVED_VERSION.delete(id);
     }
   });
 };
@@ -105,6 +115,8 @@ const EditorPaneView = ({ id }: { id: NodeId }) => {
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   // Holds the in-flight load's cancel flag so the effect cleanup can flip it.
   const cancelRef = useRef<(() => void) | null>(null);
+  // The buffer has unsaved changes vs the last save/load baseline (SAVED_VERSION).
+  const [dirty, setDirty] = useState(false);
 
   // Wire the one-time model reaper as a side effect of the first editor mount.
   useEffect(() => {
@@ -139,8 +151,50 @@ const EditorPaneView = ({ id }: { id: NodeId }) => {
     editorRef.current = editor;
     // Read-only E2E seam (mirrors TerminalPane's `__terminals`): expose the live
     // editor by id so the in-app hit-testing test can ask Monaco where a column
-    // renders. Removed on unmount; never read by app code.
+    // renders, and the save test can fire the `mosaic.save` action. Removed on
+    // unmount; never read by app code.
     (window.__editors ??= {})[id] = editor;
+
+    // Dirty = the buffer diverged from the last-saved baseline. Monaco's
+    // alternativeVersionId returns to the saved value when you undo back, so this
+    // clears itself then too. No baseline (still loading / load failed / scratch) ⇒
+    // not dirty. Declared before `save` (which calls it) and re-run once below so a
+    // remount onto a surviving model shows the correct state immediately.
+    const refreshDirty = (): void => {
+      const live = MODELS.get(id);
+      const saved = SAVED_VERSION.get(id);
+      setDirty(live !== undefined && saved !== undefined && live.getAlternativeVersionId() !== saved);
+    };
+
+    // SAVE (Ctrl+S): write the buffer back through the confined files.write IPC,
+    // then re-baseline. Gated on a path AND an existing SAVED_VERSION baseline, so a
+    // scratch buffer (no target) and a failed-load error buffer (no clean baseline)
+    // can never write — the latter guards against truncating a file we couldn't read.
+    const save = (): void => {
+      if (!editorPath || !SAVED_VERSION.has(id)) return;
+      const live = MODELS.get(id);
+      if (!live) return;
+      window.mosaic.files
+        .write({ id, path: editorPath, content: live.getValue() })
+        .then(() => {
+          SAVED_VERSION.set(id, live.getAlternativeVersionId());
+          refreshDirty();
+        })
+        .catch((err: unknown) => {
+          // Never swallow: a write failure (permission, gone, oversize) is surfaced.
+          console.error(`Mosaic: save failed for ${editorPath} — ${messageOf(err)}`);
+        });
+    };
+    // An action (not a bare command) so it is keybound, in the command palette, AND
+    // triggerable by id from the in-app save test (`editor.trigger(…, 'mosaic.save')`).
+    editor.addAction({
+      id: 'mosaic.save',
+      label: 'Save File',
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
+      run: save,
+    });
+    const changeSub = model.onDidChangeContent(refreshDirty);
+    refreshDirty();
 
     // Load the file's content once, on the FIRST mount that creates the model
     // (not on a remount that reused a surviving model, and not if another window
@@ -157,6 +211,11 @@ const EditorPaneView = ({ id }: { id: NodeId }) => {
           if (live) {
             live.setValue(res.content);
             monaco.editor.setModelLanguage(live, languageForPath(res.path));
+            // The freshly-loaded content IS the saved baseline, so a save right after
+            // open is a no-op edit-wise and the dirty dot starts clear. This also
+            // ENABLES save (the guard requires a baseline).
+            SAVED_VERSION.set(id, live.getAlternativeVersionId());
+            refreshDirty();
           }
         })
         .catch((err: unknown) => {
@@ -192,6 +251,7 @@ const EditorPaneView = ({ id }: { id: NodeId }) => {
 
     return () => {
       observer.disconnect();
+      changeSub.dispose(); // the model survives; only this mount's listener is dropped
       cancelRef.current?.();
       cancelRef.current = null;
       // Dispose ONLY the editor instance — the model stays in MODELS so the
@@ -203,7 +263,14 @@ const EditorPaneView = ({ id }: { id: NodeId }) => {
     };
   }, [id, editorPath]);
 
-  return <div ref={containerRef} style={bodyStyle} />;
+  // Monaco mounts into its OWN inner div (Monaco manages that subtree); the dirty
+  // dot is a React-owned sibling so the two never fight over the same children.
+  return (
+    <div style={bodyStyle}>
+      <div ref={containerRef} style={editorMountStyle} />
+      {dirty && <span data-editor-dirty title="Unsaved changes — Ctrl+S to save" style={dirtyDotStyle} />}
+    </div>
+  );
 };
 
 const bodyStyle: CSSProperties = {
@@ -211,6 +278,22 @@ const bodyStyle: CSSProperties = {
   inset: 0,
   background: color.bg,
   overflow: 'hidden',
+};
+
+const editorMountStyle: CSSProperties = { position: 'absolute', inset: 0 };
+
+/** The unsaved-changes dot, top-right of the editor body, above Monaco's canvas. */
+const dirtyDotStyle: CSSProperties = {
+  position: 'absolute',
+  top: 6,
+  right: 6,
+  width: 8,
+  height: 8,
+  borderRadius: '50%',
+  background: '#e0a13a',
+  boxShadow: '0 0 6px rgba(224, 161, 58, 0.8)',
+  pointerEvents: 'none',
+  zIndex: 2,
 };
 
 /**

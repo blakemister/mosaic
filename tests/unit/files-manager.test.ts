@@ -88,3 +88,56 @@ describe('FilesManager.readFile', () => {
     expect(() => manager.readFile(big)).toThrow(/too large/);
   });
 });
+
+describe('FilesManager.writeFile', () => {
+  it('writes UTF-8 content to a confined file and returns its resolved path; the read-back matches', () => {
+    const manager = new FilesManager(root);
+    const target = path.join(root, 'hello.txt');
+    const result = manager.writeFile(target, 'rewritten body');
+    expect(result.path).toBe(path.join(realRoot, 'hello.txt'));
+    expect(fs.readFileSync(target, 'utf8')).toBe('rewritten body');
+    expect(manager.readFile(target).content).toBe('rewritten body'); // round-trips through the manager
+  });
+
+  it('writes an empty string (saving an emptied buffer)', () => {
+    const manager = new FilesManager(root);
+    const target = path.join(root, 'hello.txt');
+    manager.writeFile(target, '');
+    expect(fs.readFileSync(target, 'utf8')).toBe('');
+  });
+
+  it('THROWS writing a file OUTSIDE the root (escape) — the secret is untouched', () => {
+    const manager = new FilesManager(root);
+    const secret = path.join(outside, 'secret.txt');
+    expect(() => manager.writeFile(secret, 'pwned')).toThrow(/escapes the allowed root/);
+    expect(() => manager.writeFile(path.join(root, '..', 'outside', 'secret.txt'), 'pwned')).toThrow(
+      /escapes the allowed root/,
+    );
+    expect(fs.readFileSync(secret, 'utf8')).toBe('TOP SECRET'); // never overwritten
+  });
+
+  it('THROWS writing through a junction whose target is outside the root', () => {
+    const link = path.join(root, 'escape-link');
+    try {
+      fs.symlinkSync(outside, link, 'junction');
+    } catch {
+      return; // this environment can't create a link — skip rather than falsely pass
+    }
+    const manager = new FilesManager(root);
+    expect(() => manager.writeFile(path.join(link, 'secret.txt'), 'pwned')).toThrow(/escapes the allowed root/);
+    expect(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8')).toBe('TOP SECRET');
+  });
+
+  it('THROWS writing a not-yet-existing path (no "Save As" in v1 — realpath rejects it)', () => {
+    const manager = new FilesManager(root);
+    expect(() => manager.writeFile(path.join(root, 'brand-new.txt'), 'x')).toThrow(/not found or unreadable/);
+  });
+
+  it('rejects writing content larger than the cap (a runaway buffer is not flushed)', () => {
+    const manager = new FilesManager(root);
+    const target = path.join(root, 'hello.txt');
+    const huge = 'x'.repeat(2 * 1024 * 1024 + 1); // 2 MB + 1 byte of UTF-8
+    expect(() => manager.writeFile(target, huge)).toThrow(/refusing to write/);
+    expect(fs.readFileSync(target, 'utf8')).toBe('hello world'); // original intact
+  });
+});

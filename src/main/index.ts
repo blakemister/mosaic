@@ -86,7 +86,9 @@ void app.whenReady().then(() => {
   const ptyManager = registerPtyIpc();
   // Files nodes: stateless read-on-demand IPC rooted at the user's home dir. Every
   // path is confined to this root in main before any fs call; nothing to reap.
-  registerFilesIpc(app.getPath('home'));
+  // MOSAIC_FILES_ROOT overrides the root for e2e (same test-injection pattern as
+  // MOSAIC_FAKE_DISPLAYS) so the save test writes into a temp dir, never real home.
+  registerFilesIpc(process.env.MOSAIC_FILES_ROOT || app.getPath('home'));
 
   // Source of truth for the canvas world, plus the cross-session layout map.
   const layoutPath = join(app.getPath('userData'), 'layout.json');

@@ -16,10 +16,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DirEntry, FilesReadDirResult, FilesReadFileResult } from '@shared/types';
+import type { DirEntry, FilesReadDirResult, FilesReadFileResult, FilesWriteResult } from '@shared/types';
 import { assertConfinedPath } from './path-guard';
 
-/** Reject reading a file larger than this so a huge binary can't hang the IPC. */
+/** Reject reading OR writing a file larger than this so a huge buffer can't hang
+ *  the IPC or be flushed to disk. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export class FilesManager {
@@ -69,5 +70,28 @@ export class FilesManager {
     }
     const content = fs.readFileSync(target, 'utf8');
     return { path: target, content };
+  }
+
+  /**
+   * Write UTF-8 `content` to a file. Confines the path BEFORE the write (a `..`
+   * traversal, another drive, or a symlink/junction whose target escapes the root
+   * is rejected by {@link assertConfinedPath}, which canonicalises through
+   * symlinks), and caps the size symmetrically with {@link readFile} so a runaway
+   * buffer can't be flushed. An `fs` error propagates to reject the invoke.
+   *
+   * The editor only saves a `path` it first OPENED via `readFile`, so the file
+   * already exists and `assertConfinedPath` (which `realpathSync`s the target)
+   * resolves it cleanly. Writing a not-yet-existing path is out of scope (no
+   * "Save As" in v1) — it would reject as "not found" here, which is correct.
+   */
+  writeFile(requested: string, content: string): FilesWriteResult {
+    const target = assertConfinedPath(requested, this.#root);
+
+    const bytes = Buffer.byteLength(content, 'utf8');
+    if (bytes > MAX_FILE_BYTES) {
+      throw new Error(`refusing to write ${bytes} bytes (max ${MAX_FILE_BYTES})`);
+    }
+    fs.writeFileSync(target, content, 'utf8');
+    return { path: target };
   }
 }

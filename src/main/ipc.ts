@@ -4,6 +4,7 @@ import type {
   BrowserState,
   FilesReadDirResult,
   FilesReadFileResult,
+  FilesWriteResult,
   PtyData,
   PtyExit,
   PtyInput,
@@ -273,5 +274,15 @@ export const registerFilesIpc = (root: string): void => {
       throw new Error('files:read-file requires a non-empty id and a non-empty path');
     }
     return manager.readFile(r.path);
+  });
+
+  ipcMain.handle(FilesChannel.WriteFile, (_event, req: unknown): FilesWriteResult => {
+    const r = req as { id?: unknown; path?: unknown; content?: unknown };
+    // `content` may legitimately be '' (saving an emptied file), so it's typeof
+    // string, NOT non-empty. The path is the real gate (confined in the manager).
+    if (!isNonEmptyString(r?.id) || !isNonEmptyString(r?.path) || typeof r?.content !== 'string') {
+      throw new Error('files:write requires a non-empty id, a non-empty path, and string content');
+    }
+    return manager.writeFile(r.path, r.content);
   });
 };

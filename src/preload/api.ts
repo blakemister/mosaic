@@ -3,6 +3,7 @@ import type {
   BrowserState,
   FilesReadDirResult,
   FilesReadFileResult,
+  FilesWriteResult,
   MosaicApi,
   PtyData,
   PtyExit,
@@ -45,5 +46,6 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
   files: {
     readDir: (req) => t.invoke(FilesChannel.ReadDir, req) as Promise<FilesReadDirResult>,
     readFile: (req) => t.invoke(FilesChannel.ReadFile, req) as Promise<FilesReadFileResult>,
+    write: (req) => t.invoke(FilesChannel.WriteFile, req) as Promise<FilesWriteResult>,
   },
 });
