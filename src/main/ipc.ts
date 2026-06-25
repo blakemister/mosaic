@@ -13,7 +13,7 @@ import type {
 } from '@shared/types';
 import { isCanvasNode } from '@shared/canvas';
 import type { CanvasAction, DragState } from '@shared/canvas';
-import { isDipRect, isDragState, isFiniteNumber, isNonEmptyString } from '@shared/ipc-guards';
+import { isDipRect, isDragState, isFiniteNumber, isHttpUrl, isNonEmptyString } from '@shared/ipc-guards';
 import { FilesManager } from './files-manager';
 import { PtyManager } from './pty-manager';
 import {
@@ -236,10 +236,41 @@ export const registerBrowserIpc = (
     manager.setBounds({ id: r.id, displayId: r.displayId, rect: r.rect, zoom: r.zoom });
   });
 
-  // NB: there is no `browser:destroy` IPC channel — the view's lifecycle is
-  // MAIN-driven (created/destroyed on addNode/removeNode in registerCanvasIpc),
-  // so the renderer is never given a way to destroy a view out from under a live
-  // node (which would break it silently while the placeholder stays mounted).
+  // Nav verbs (renderer's nav chrome) — each acts on an ALREADY-LIVE view by id.
+  // back/forward/reload only need a non-empty id; an invalid payload is dropped with
+  // a warn (a handler NEVER throws out of ipcMain.on). The manager warns on an
+  // unknown id (benign race) and the wc methods no-op with no history entry.
+  const onNavById = (channel: string, run: (id: string) => void): void => {
+    ipcMain.on(channel, (_event, req: unknown) => {
+      const r = req as { id?: unknown };
+      if (!isNonEmptyString(r?.id)) {
+        console.warn(`Mosaic: dropping ${channel} with an invalid payload`);
+        return;
+      }
+      run(r.id);
+    });
+  };
+  onNavById(BrowserChannel.GoBack, (id) => manager.goBack({ id }));
+  onNavById(BrowserChannel.GoForward, (id) => manager.goForward({ id }));
+  onNavById(BrowserChannel.Reload, (id) => manager.reload({ id }));
+
+  // Navigate validates BOTH a non-empty id AND an http(s) url here, so the manager's
+  // assertHttpUrl can never throw out of this listener (it would crash main). A
+  // file:/javascript:/data: address is dropped with a warn, never loaded.
+  ipcMain.on(BrowserChannel.Navigate, (_event, req: unknown) => {
+    const r = req as { id?: unknown; url?: unknown };
+    if (!isNonEmptyString(r?.id) || !isHttpUrl(r?.url)) {
+      console.warn('Mosaic: dropping browser:navigate with an invalid payload');
+      return;
+    }
+    manager.navigate({ id: r.id, url: r.url as string });
+  });
+
+  // NB: there is no `browser:destroy`/`browser:create` IPC channel — the view's
+  // lifecycle is MAIN-driven (created/destroyed on addNode/removeNode in
+  // registerCanvasIpc), so the renderer is never given a way to create or destroy a
+  // view out from under a live node (which would break it silently while the
+  // placeholder stays mounted). The nav verbs above only steer an existing view.
 
   return manager;
 };

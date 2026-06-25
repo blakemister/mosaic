@@ -120,9 +120,18 @@ export const BrowserChannel = {
   SetBounds: 'browser:set-bounds',
   /** main → renderer (send): a view's url/title/navigation state changed. */
   State: 'browser:state',
-  // No `create`/`navigate`/`destroy` channel: the view lifecycle is MAIN-driven
-  // (create/destroy on addNode/removeNode in registerCanvasIpc), so the renderer
-  // can never create, navigate, or destroy a live node's view out from under it.
+  /** renderer → main (send): navigate an EXISTING view back one history entry. */
+  GoBack: 'browser:go-back',
+  /** renderer → main (send): navigate an EXISTING view forward one history entry. */
+  GoForward: 'browser:go-forward',
+  /** renderer → main (send): reload an EXISTING view. */
+  Reload: 'browser:reload',
+  /** renderer → main (send): navigate an EXISTING view to a new http(s) url. */
+  Navigate: 'browser:navigate',
+  // The nav verbs act on an ALREADY-LIVE view by id (validated http(s) for
+  // Navigate); they never create or destroy one. The view LIFECYCLE stays
+  // MAIN-driven (create/destroy on addNode/removeNode in registerCanvasIpc), so the
+  // renderer can't create or destroy a live node's view out from under it.
 } as const;
 
 export type BrowserChannelName = (typeof BrowserChannel)[keyof typeof BrowserChannel];
@@ -132,6 +141,10 @@ export type BrowserCreateRequest = { id: NodeId; url: string };
 /** Position + content-zoom for a view. `zoom` is the page's `setZoomFactor`, so the
  *  page content scales physically with the canvas, not just the view box. */
 export type BrowserSetBoundsRequest = { id: NodeId; displayId: string; rect: DipRect; zoom: number };
+/** Address a live view by id — back/forward/reload. */
+export type BrowserNavRequest = { id: NodeId };
+/** Navigate a live view to a new http(s) url (re-validated in main before loadURL). */
+export type BrowserNavigateRequest = { id: NodeId; url: string };
 
 /** A browser node's live state, pushed to renderers for header/nav-affordance UI. */
 export type BrowserState = {
@@ -215,6 +228,14 @@ export type MosaicApi = {
     setBounds: (req: BrowserSetBoundsRequest) => void;
     /** Subscribe to a view's url/title/nav-state pushes; returns an unsubscribe. */
     onState: (listener: (s: BrowserState) => void) => Unsubscribe;
+    /** Navigate a live view back one history entry (fire-and-forget). */
+    goBack: (id: NodeId) => void;
+    /** Navigate a live view forward one history entry (fire-and-forget). */
+    goForward: (id: NodeId) => void;
+    /** Reload a live view (fire-and-forget). */
+    reload: (id: NodeId) => void;
+    /** Navigate a live view to a new http(s) url (fire-and-forget; re-validated in main). */
+    navigate: (req: BrowserNavigateRequest) => void;
   };
   files: {
     /** List a directory's entries (empty path ⇒ the root). Rejects on an fs error. */

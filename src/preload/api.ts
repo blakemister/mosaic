@@ -42,6 +42,10 @@ export const createMosaicApi = (t: IpcTransport): MosaicApi => ({
   browser: {
     setBounds: (req) => t.send(BrowserChannel.SetBounds, req),
     onState: (listener) => t.on(BrowserChannel.State, (s) => listener(s as BrowserState)),
+    goBack: (id) => t.send(BrowserChannel.GoBack, { id }),
+    goForward: (id) => t.send(BrowserChannel.GoForward, { id }),
+    reload: (id) => t.send(BrowserChannel.Reload, { id }),
+    navigate: (req) => t.send(BrowserChannel.Navigate, req),
   },
   files: {
     readDir: (req) => t.invoke(FilesChannel.ReadDir, req) as Promise<FilesReadDirResult>,

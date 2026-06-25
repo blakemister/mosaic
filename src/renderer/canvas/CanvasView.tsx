@@ -13,6 +13,7 @@ import {
   DEFAULT_CAMERA,
   DEFAULT_NODE_H as NODE_H,
   DEFAULT_NODE_W as NODE_W,
+  BROWSER_NAV_H,
   HEADER_H,
   viewForDisplay,
   type CanvasNode,
@@ -145,7 +146,10 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
         const cx = n.x + n.width / 2;
         const cy = n.y + n.height / 2;
         if (cx < tl.x || cx >= br.x || cy < tl.y || cy >= br.y) continue; // this window doesn't own the node's center
-        const rect = overlayBounds(n, c, physicalOffset, scaleFactor, HEADER_H);
+        // Inset the native overlay below the header AND the in-body nav row (the DOM
+        // nav chrome is OS-composited UNDER the WebContentsView, so the view must
+        // leave room for it). Other kinds have no nav row — only browser insets it.
+        const rect = overlayBounds(n, c, physicalOffset, scaleFactor, HEADER_H + BROWSER_NAV_H);
         const zoom = overlayContentZoom(c, scaleFactor);
         window.mosaic.browser.setBounds({ id: n.id, displayId, rect, zoom });
         overlayBoundsRef.current[n.id] = rect;

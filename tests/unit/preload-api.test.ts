@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMosaicApi, type IpcTransport } from '../../src/preload/api';
-import { CanvasChannel, FilesChannel, IpcChannel, PtyChannel } from '../../src/shared/types';
+import { BrowserChannel, CanvasChannel, FilesChannel, IpcChannel, PtyChannel } from '../../src/shared/types';
 
 const mockTransport = () => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -90,5 +90,20 @@ describe('createMosaicApi', () => {
     // INVOKE, never send — a files read/write is a round-trip whose reject surfaces in the pane.
     expect(transport.send).not.toHaveBeenCalledWith(FilesChannel.ReadDir, expect.anything());
     expect(transport.send).not.toHaveBeenCalledWith(FilesChannel.WriteFile, expect.anything());
+  });
+
+  it('maps the browser nav verbs to their channels (back/forward/reload wrap the id; navigate passes the req)', () => {
+    const { transport } = mockTransport();
+    const api = createMosaicApi(transport);
+
+    api.browser.goBack('b1');
+    api.browser.goForward('b1');
+    api.browser.reload('b1');
+    api.browser.navigate({ id: 'b1', url: 'https://example.com/' });
+
+    expect(transport.send).toHaveBeenCalledWith(BrowserChannel.GoBack, { id: 'b1' });
+    expect(transport.send).toHaveBeenCalledWith(BrowserChannel.GoForward, { id: 'b1' });
+    expect(transport.send).toHaveBeenCalledWith(BrowserChannel.Reload, { id: 'b1' });
+    expect(transport.send).toHaveBeenCalledWith(BrowserChannel.Navigate, { id: 'b1', url: 'https://example.com/' });
   });
 });

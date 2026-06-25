@@ -16,8 +16,12 @@ import type { BrowserState, MosaicApi } from '../../src/shared/types';
  * slice of the mixed-DPI invariant (success criterion #11).
  */
 
-/** Mirrors CanvasView's HEADER_H — the header is inside the scaled container. */
+/** Mirrors CanvasView's HEADER_H + BROWSER_NAV_H — a browser node's native overlay
+ *  is inset below BOTH the header and the in-body nav row (both scale with the
+ *  container). The total inset is what overlayBounds' `headerPx` param receives. */
 const HEADER_H = 26;
+const BROWSER_NAV_H = 30;
+const BROWSER_OVERLAY_INSET = HEADER_H + BROWSER_NAV_H;
 
 const DISPLAYS = [
   { id: 'L', bounds: { x: -1920, y: -283, width: 1920, height: 1080 }, scaleFactor: 1 },
@@ -116,7 +120,7 @@ test('the browser overlay lands at the canonical transform on the 125% monitor',
   expect(d.scaleFactor).toBe(1.25);
 
   const pushed = d.overlayBounds['browser-1'];
-  const expected = overlayBounds(node, d.camera, d.physicalOffset, d.scaleFactor, HEADER_H);
+  const expected = overlayBounds(node, d.camera, d.physicalOffset, d.scaleFactor, BROWSER_OVERLAY_INSET);
 
   // The renderer is the SOLE evaluator: the rect main applied is EXACTLY the pure
   // overlayBounds for the same node + this window's camera/offset/scaleFactor.

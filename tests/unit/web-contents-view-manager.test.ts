@@ -15,9 +15,13 @@ type FakeWebContents = GuestWebContents & {
   windowOpenHandlerSet: boolean;
   /** Every `setZoomFactor` call, so a test can assert the content-zoom was applied. */
   zoomHistory: number[];
+  /** History verbs invoked, in order — 'goBack' | 'goForward' | 'reload'. */
+  navCalls: string[];
 };
 
-const makeWebContents = (overrides: Partial<{ url: string; title: string }> = {}): FakeWebContents => {
+const makeWebContents = (
+  overrides: Partial<{ url: string; title: string; canGoBack: boolean; canGoForward: boolean }> = {},
+): FakeWebContents => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
   return {
     listeners,
@@ -25,6 +29,7 @@ const makeWebContents = (overrides: Partial<{ url: string; title: string }> = {}
     loadedUrls: [],
     windowOpenHandlerSet: false,
     zoomHistory: [],
+    navCalls: [],
     loadURL(url) {
       this.loadedUrls.push(url);
     },
@@ -36,8 +41,17 @@ const makeWebContents = (overrides: Partial<{ url: string; title: string }> = {}
     },
     getURL: () => overrides.url ?? 'https://example.com/',
     getTitle: () => overrides.title ?? 'Example',
-    canGoBack: () => false,
-    canGoForward: () => false,
+    canGoBack: () => overrides.canGoBack ?? false,
+    canGoForward: () => overrides.canGoForward ?? false,
+    goBack() {
+      this.navCalls.push('goBack');
+    },
+    goForward() {
+      this.navCalls.push('goForward');
+    },
+    reload() {
+      this.navCalls.push('reload');
+    },
     setZoomFactor(factor) {
       this.zoomHistory.push(factor);
     },
@@ -287,5 +301,71 @@ describe('WebContentsViewManager', () => {
       canGoForward: false,
       loading: false,
     });
+  });
+
+  it('broadcasts canGoBack/canGoForward straight from the webContents getters', () => {
+    const wc = makeWebContents({ canGoBack: true, canGoForward: true });
+    const states: BrowserState[] = [];
+    const manager = new WebContentsViewManager({
+      createView: () => makeView(wc),
+      getWindow: () => undefined,
+      broadcast: (s) => states.push(s),
+    });
+    manager.create({ id: 'h', url: HTTPS }); // create emits the initial state
+    expect(states.at(-1)).toMatchObject({ canGoBack: true, canGoForward: true });
+  });
+
+  it('navigate loads a validated http(s) url into an existing view; a non-http url throws', () => {
+    const { manager, views } = harness();
+    manager.create({ id: 'n1', url: HTTPS });
+    manager.navigate({ id: 'n1', url: 'https://elsewhere.test/page' });
+    expect(views[0]!.webContents.loadedUrls).toContain('https://elsewhere.test/page');
+    // assertHttpUrl is the same gate as create — the IPC layer pre-validates, but the
+    // manager re-asserts (defense in depth) so a file: url can never reach loadURL.
+    expect(() => manager.navigate({ id: 'n1', url: 'file:///etc/passwd' })).toThrow();
+  });
+
+  it('goBack / goForward / reload drive the webContents verb on an existing view', () => {
+    const { manager, views } = harness();
+    manager.create({ id: 'n1', url: HTTPS });
+    manager.goBack({ id: 'n1' });
+    manager.goForward({ id: 'n1' });
+    manager.reload({ id: 'n1' });
+    expect(views[0]!.webContents.navCalls).toEqual(['goBack', 'goForward', 'reload']);
+  });
+
+  it('a nav verb / navigate on an unknown id warns and does NOT throw (benign race)', () => {
+    const { manager } = harness();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => manager.goBack({ id: 'ghost' })).not.toThrow();
+    expect(() => manager.goForward({ id: 'ghost' })).not.toThrow();
+    expect(() => manager.reload({ id: 'ghost' })).not.toThrow();
+    expect(() => manager.navigate({ id: 'ghost', url: HTTPS })).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(4);
+    warn.mockRestore();
+  });
+
+  it('did-start-loading / did-stop-loading flip the broadcast loading flag', () => {
+    const wc = makeWebContents();
+    const states: BrowserState[] = [];
+    const manager = new WebContentsViewManager({
+      createView: () => makeView(wc),
+      getWindow: () => undefined,
+      broadcast: (s) => states.push(s),
+    });
+    manager.create({ id: 'L', url: HTTPS });
+
+    states.length = 0;
+    wc.listeners.get('did-start-loading')!();
+    expect(states.at(-1)?.loading).toBe(true);
+
+    states.length = 0;
+    wc.listeners.get('did-stop-loading')!();
+    expect(states.at(-1)?.loading).toBe(false);
+
+    // Idempotent: a repeated same-state event does not re-broadcast.
+    states.length = 0;
+    wc.listeners.get('did-stop-loading')!();
+    expect(states).toHaveLength(0);
   });
 });

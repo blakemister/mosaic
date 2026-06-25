@@ -120,6 +120,16 @@ export const DEFAULT_NODE_H = 480;
 /** A node's draggable header height, in world px. The body fills the box below it. */
 export const HEADER_H = 26;
 
+/**
+ * A browser node's in-body navigation row (back/forward/reload + address bar),
+ * in world px. The native `WebContentsView` overlay is OS-composited ABOVE the
+ * DOM, so it must be inset below this strip to leave the (DOM) nav chrome visible
+ * — the overlay's top inset is `HEADER_H + BROWSER_NAV_H` for a browser node, vs
+ * `HEADER_H` for every other kind. Lives here so CanvasView (which insets the
+ * overlay) and BrowserPane (which renders the row) can't drift on its height.
+ */
+export const BROWSER_NAV_H = 30;
+
 /** A display's geometry the renderer needs to place its world container. */
 export type DisplayGeometry = { id: string; bounds: Bounds; scaleFactor: number };
 

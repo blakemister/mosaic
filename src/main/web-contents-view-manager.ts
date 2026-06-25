@@ -1,6 +1,12 @@
 import { assertHttpUrl, isHttpUrl } from '@shared/ipc-guards';
 import type { DipRect } from '@shared/ipc-guards';
-import type { BrowserCreateRequest, BrowserSetBoundsRequest, BrowserState } from '@shared/types';
+import type {
+  BrowserCreateRequest,
+  BrowserNavigateRequest,
+  BrowserNavRequest,
+  BrowserSetBoundsRequest,
+  BrowserState,
+} from '@shared/types';
 import type { NodeId } from '@shared/canvas';
 
 /**
@@ -25,6 +31,11 @@ export type GuestWebContents = {
   getTitle: () => string;
   canGoBack: () => boolean;
   canGoForward: () => boolean;
+  /** History navigation, driven by the renderer's nav chrome (back/forward/reload).
+   *  No-op in Electron when there is no entry to move to. */
+  goBack: () => void;
+  goForward: () => void;
+  reload: () => void;
   /** Scale the page's content (CSS px → physical px), so the page zooms WITH the
    *  canvas. Electron clamps to [0.25, 5]; we clamp before the call so an
    *  out-of-range camera zoom can't throw. */
@@ -56,8 +67,10 @@ export type WebContentsViewManagerDeps = {
   broadcast: (state: BrowserState) => void;
 };
 
-/** A tracked view plus the displayId of the window it is currently attached to. */
-type Entry = { view: GuestView; displayId: string | null };
+/** A tracked view, the displayId of the window it is currently attached to, and
+ *  whether it is mid-load (did-start-loading → did-stop-loading), so the renderer's
+ *  loading indicator reflects real navigation state, not a hardcoded `false`. */
+type Entry = { view: GuestView; displayId: string | null; loading: boolean };
 
 /** Electron's `setZoomFactor` range. A camera zoom outside it (a far zoom-out, or
  *  an extreme zoom-in) is clamped so the call never throws on the hot path. */
@@ -92,6 +105,9 @@ export class WebContentsViewManager {
 
     const view = this.#deps.createView();
     const wc = view.webContents;
+    // Track the view BEFORE wiring events + loadURL, so a load event (which mutates
+    // the entry's `loading`) and #emit always find it.
+    this.#views.set(req.id, { view, displayId: null, loading: false });
 
     // Security: deny every popup/new-window, and cancel any navigation that tries
     // to leave http(s) (file:, javascript:, etc.) — the guest can never be steered
@@ -112,10 +128,59 @@ export class WebContentsViewManager {
     wc.on('did-navigate', emit);
     wc.on('did-navigate-in-page', emit);
     wc.on('page-title-updated', emit);
+    // Loading spinner: flip the entry's flag on start/stop and re-emit, so the
+    // renderer's indicator tracks real navigation rather than a hardcoded false.
+    wc.on('did-start-loading', () => this.#setLoading(req.id, true));
+    wc.on('did-stop-loading', () => this.#setLoading(req.id, false));
 
-    this.#views.set(req.id, { view, displayId: null });
     wc.loadURL(url);
     this.#emit(req.id); // initial state so the renderer header has something to show
+  }
+
+  /**
+   * Navigate an existing view to a new http(s) url (the renderer's address bar).
+   * Validates the scheme BEFORE `loadURL` — the same gate as `create`, so the
+   * address bar can never steer the guest to file:/javascript:/data:. Unknown id is
+   * a benign-race warn (the view was destroyed); never throws out of the hot path
+   * EXCEPT for a bad url (assertHttpUrl), which the IPC layer pre-validates + drops.
+   */
+  navigate(req: BrowserNavigateRequest): void {
+    const entry = this.#views.get(req.id);
+    if (!entry) {
+      console.warn(`WebContentsViewManager: navigate of unknown view "${req.id}" (already destroyed?)`);
+      return;
+    }
+    entry.view.webContents.loadURL(assertHttpUrl(req.url));
+  }
+
+  /** Back/forward/reload an existing view (the renderer's nav buttons). Unknown id
+   *  is a benign-race warn; the wc methods no-op when there is no history entry. */
+  goBack(req: BrowserNavRequest): void {
+    this.#withView(req.id, 'goBack', (wc) => wc.goBack());
+  }
+  goForward(req: BrowserNavRequest): void {
+    this.#withView(req.id, 'goForward', (wc) => wc.goForward());
+  }
+  reload(req: BrowserNavRequest): void {
+    this.#withView(req.id, 'reload', (wc) => wc.reload());
+  }
+
+  /** Run `fn` against a live view's webContents, or warn (benign race) if it's gone. */
+  #withView(id: NodeId, what: string, fn: (wc: GuestWebContents) => void): void {
+    const entry = this.#views.get(id);
+    if (!entry) {
+      console.warn(`WebContentsViewManager: ${what} of unknown view "${id}" (already destroyed?)`);
+      return;
+    }
+    fn(entry.view.webContents);
+  }
+
+  /** Flip a view's loading flag and re-broadcast (skip if unchanged or gone). */
+  #setLoading(id: NodeId, loading: boolean): void {
+    const entry = this.#views.get(id);
+    if (!entry || entry.loading === loading) return;
+    entry.loading = loading;
+    this.#emit(id);
   }
 
   /**
@@ -200,7 +265,7 @@ export class WebContentsViewManager {
       title: wc.getTitle(),
       canGoBack: wc.canGoBack(),
       canGoForward: wc.canGoForward(),
-      loading: false,
+      loading: entry.loading,
     });
   }
 }
