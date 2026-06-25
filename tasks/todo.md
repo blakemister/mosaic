@@ -212,6 +212,155 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 ---
 
+## M5 — v-next: owned nodes (Tier-1) (typed nodes + browser/files/editor · after M4)
+
+> Architecture: **HYBRID** (SPEC "v-next: Owned Nodes"). DOM kinds (terminal/files/editor) ride the one
+> canonical CSS transform; only `browser` is a native `WebContentsView` overlay positioned by main from
+> the SAME pure transform. Design-panel + spike rationale: `tasks/vnext-decision.md`. Every task:
+> off-identity tests (vary ≥2 of zoom/scaleFactor/offset, assert ≥1 absolute output — round-trips ≠
+> correctness); gate green before commit; in-app `/run` + `/verify` for each interactive kind; lifecycle
+> keyed to node id, idempotent spawn, **never killed on unmount**, central reap at quit.
+
+### M5.1 — Typed-node model + store / persistence / migration (sequential · foundation)
+
+- [ ] **T5.1 — Discriminated-union node model**
+  - Acceptance: `CanvasNode` is a union on `kind ∈ {terminal,browser,files,editor}` (`shared/canvas.ts`),
+    `ptyId` lives only on `TerminalNode`; the reducer / `canvas-store.ts` / `viewForDisplay` /
+    `minimapRects` operate on base fields and are unchanged; `seedNodes` and the renderer spawn path stamp
+    `kind`. The existing terminal unit + e2e suites stay green.
+  - Verify: `typecheck + lint + test` green; terminal e2e green; a reducer test adds a non-terminal
+    variant and asserts move/raise/remove preserve the discriminant + variant fields.
+  - Files: `src/shared/canvas.ts`, `src/shared/types.ts`, `src/main/index.ts`,
+    `tests/unit/canvas-reducer.test.ts`.
+
+- [ ] **T5.2 — Persistence VERSION 1→2 ladder + node persistence**
+  - Acceptance: `PersistedLayout` gains `nodes`; `VERSION → 2`; `loadLayout` becomes a per-version ladder
+    that **ACCEPTS a v1 file** (never `return null` — that wipes assignments + cameras), defaults/re-seeds
+    `nodes`, and coerces any node missing `kind → 'terminal'`; v2 reads the union, coercing an unknown
+    `kind → 'terminal'` (fail-soft `console.warn`); node add/move/remove/raise trigger a debounced save.
+  - Verify: an **absolute-output** test loads a **static v1 fixture string** and asserts the hand-computed
+    v2 object (`.kind==='terminal'`, exact `.ptyId`, assignments + cameras intact); the old
+    `version:0→null` test is rewritten; the save→load round-trip stays green.
+  - Files: `src/main/persistence.ts`, `src/main/canvas-store.ts`, `src/main/index.ts`,
+    `tests/unit/persistence.test.ts`.
+
+- [ ] **T5.3 — Zero-dep IPC validation guards**
+  - Acceptance: `shared/ipc-guards.ts` provides pure guards — `assertHttpUrl` (reject non-`http(s)`),
+    `assertConfinedPath` (`path.resolve` + allowed-root confinement, reject `..` escapes), `isDipRect`,
+    and per-request type guards; every new IPC handler validates its payload at the boundary (the PTY
+    template validates nothing). No new dependency (a schema lib fails the §1 necessity check).
+  - Verify: unit tests assert `assertHttpUrl('javascript:…')` and `assertConfinedPath('../../etc')` throw
+    **before** any side effect, and valid payloads pass; `typecheck + lint + test` green.
+  - Files: `src/shared/ipc-guards.ts`, `tests/unit/ipc-guards.test.ts`.
+
+### M5.2 — Node-render substrate (the reversible seam · sequential, after M5.1)
+
+- [ ] **T5.4 — Renderer node registry (replaces the `<TerminalPane>` literal)**
+  - Acceptance: a `NODE_BODIES: Record<NodeKind, NodeBody>` registry (`node-registry.tsx`) dispatches the
+    body by `n.kind` at the `CanvasView` body seam, **exhaustive over `NodeKind`** (a missing kind is a
+    compile error); each body fills 100%×100%, reads only `id`, is `memo`'d; terminal wired to
+    `TerminalPane`, the other three to minimal placeholders for now. Wrapper / header / body-box unchanged.
+  - Verify: terminal renders + works through the registry (terminal e2e green); `typecheck` proves
+    exhaustiveness (removing a kind from the registry fails to compile).
+  - Files: `src/renderer/canvas/node-registry.tsx`, `src/renderer/canvas/CanvasView.tsx`.
+
+- [ ] **T5.5 — Pure `overlayBounds` + off-identity tests**
+  - Acceptance: `shared/node-overlay.ts` exports `overlayBounds(node, camera, physicalOffset,
+    scaleFactor, headerPx) → DipRect` that **applies** `worldContainerTransform` (never a parallel
+    formula), insets the header by `headerPx · t.scale` (not fixed DIP), and rounds EDGES then derives
+    size; plus a provisional `overlayContentZoom` (resolved in T5.7). Pure — no Electron / React.
+  - Verify: table tests vary `zoom≠1 ∧ scaleFactor≠1 ∧ offset≠0` and assert absolute outputs incl. the
+    negative-x seam-straddle (e.g. `{x:-384, y:7, width:960, height:689}` for the documented case); a
+    fixed-DIP-header variant and a dropped-`/scaleFactor` variant provably FAIL.
+  - Files: `src/shared/node-overlay.ts`, `tests/unit/node-overlay.test.ts`.
+
+- [ ] **T5.6 — `WebContentsViewManager` + browser IPC + overlay push (both sites)**
+  - Acceptance: a main-side `WebContentsViewManager` mirrors `PtyManager` (idempotent `create`,
+    benign-race `setBounds`/`navigate`, `destroy` only on `removeNode`, central `destroyAll` at
+    `before-quit`); the guest `WebContentsView` uses the secure guest `webPreferences` (no `mosaic`
+    preload, `setWindowOpenHandler` deny, `will-navigate` http(s)-confined via `assertHttpUrl`);
+    `BrowserChannel` added to `shared/types.ts`; the renderer pushes `overlayBounds` from **both** the
+    React render path and the `applyFrame` rAF via one `pushOverlayBounds` helper; `__diag().overlayBounds[id]`
+    seam exposed.
+  - Verify: a unit test drives the manager's idempotent-create + unknown-id-warn + `destroyAll`; an e2e
+    asserts a browser placeholder's main-computed `__diag().overlayBounds[id]` equals `overlayBounds`.
+  - Files: `src/main/web-contents-view-manager.ts`, `src/main/ipc.ts`, `src/shared/types.ts`,
+    `src/renderer/canvas/CanvasView.tsx`, `src/main/index.ts`.
+
+### M5.3 — Browser node (after M5.2 · parallelizable with M5.4 / M5.5 — disjoint files)
+
+- [ ] **T5.7 — Browser node, interactive on the canvas**
+  - Acceptance: a `browser` node loads its `url` in the `WebContentsView`, is interactively usable
+    (click / type / focus), composes a native `<select>` popup above the canvas, pans/zooms with the
+    canvas at `scaleFactor = 1.25` tracking the focal-zoom tween without lag, and **survives monitor
+    reassignment** with page state intact (idempotent create, never killed on unmount). `overlayContentZoom`
+    resolved empirically (`camera.zoom` vs `…/scaleFactor`) on the 125% rig and baked in.
+  - Verify: `/run` + `/verify` on the `MOSAIC_FAKE_DISPLAYS` 125% rig — screenshot the node interactive +
+    popup open; reassign its monitor and confirm page state persists; the tween shows no overlay lag.
+  - Files: `src/renderer/browser/BrowserPane.tsx`, `src/main/web-contents-view-manager.ts`,
+    `src/shared/node-overlay.ts`, `src/renderer/canvas/CanvasView.tsx`.
+
+- [ ] **T5.8 — Browser gesture pass-through (the opaque-overlay #1 risk)**
+  - Acceptance: Shift-drag-pan and Ctrl-click focal-zoom started **over** the opaque browser view reach
+    the canvas (a thin always-on-top transparent capture layer, or detach/hide-on-gesture — chosen on the
+    real rig); every gesture end-path (release, release-off-surface in the bezel gap, pointercancel, blur,
+    unmount-mid-gesture, second-gesture-before-settle) is handled idempotently (doctrine #6).
+  - Verify: `/verify` — pan/zoom by dragging over a live browser node works; an e2e drives a canvas
+    gesture starting over the overlay; all end-paths exercised with no stuck-capture state.
+  - Files: `src/renderer/browser/BrowserPane.tsx`, `src/renderer/canvas/CanvasView.tsx`,
+    `src/renderer/canvas/useCamera.ts`.
+
+### M5.4 — File-browser node (after M5.2 · parallelizable)
+
+- [ ] **T5.9 — File-browser node**
+  - Acceptance: a renderer-DOM tree/list navigates the real filesystem via `FilesChannel`
+    (`files:read-dir` / `files:read-file`, every path `assertConfinedPath`'d, `fs` errors propagated via
+    the invoke/handle reject path — never swallowed) and **opens a file into an editor node**; it rides
+    the canonical CSS transform (no native bounds). A live `FSWatcher` (if used) is keyed to node id with
+    central reap.
+  - Verify: `/verify` — browse a real dir, open a file → an editor node appears with its contents; a unit
+    test asserts a `../../` traversal payload is rejected **before** any `fs` call.
+  - Files: `src/renderer/files/FilesPane.tsx`, `src/main/files-manager.ts`, `src/main/ipc.ts`,
+    `src/shared/types.ts`.
+
+### M5.5 — Editor node (after M5.2 · parallelizable)
+
+- [ ] **T5.10 — Monaco editor node (model survives unmount)**
+  - Acceptance: Monaco added as the one new dep (renderer `devDependencies`, workers resolving under the
+    packaged path); an `editor` node edits text and reflows on resize (`editor.layout()`); the
+    `ITextModel` (buffer + undo + dirty) is keyed to node id and **survives unmount** (dispose the view,
+    keep the model — synchronously serialized to a main-held blob, no debounce) so reassignment loses no
+    edits; clicks land on the correct character at `zoom ∈ {0.5, 2}` (layout reconciled with canonical zoom).
+  - Verify: `/verify` — type, reassign the monitor mid-edit, confirm no characters lost + dirty intact;
+    click-accuracy at zoom 0.5 and 2; `npm run package` proves the workers load packaged.
+  - Files: `src/renderer/editor/EditorPane.tsx`, `src/main/editor-manager.ts`, `src/main/ipc.ts`,
+    `src/shared/types.ts`, `package.json`.
+
+### M5.6 — Multi-node integration + mixed-DPI / spanning regression (after M5.3 / 5.4 / 5.5)
+
+- [ ] **T5.11 — Multi-node canvas integration**
+  - Acceptance: the AddMenu offers all four kinds; `spawn(kind)` builds the right variant; multiple kinds
+    coexist on one canvas with correct z / paint order, raise, drag, and persistence across restart.
+  - Verify: `/verify` — spawn one of each kind, drag / raise / restart; all restore with their state.
+  - Files: `src/renderer/canvas/AddMenu.tsx`, `src/renderer/canvas/CanvasView.tsx`,
+    `src/main/canvas-store.ts`.
+
+- [ ] **T5.12 — Mixed-DPI + cross-window regression for new kinds (★ Checkpoint E)**
+  - Acceptance: success criterion #11 — `dpi-alignment.spec.ts` proves every kind collapses onto one
+    continuous uniform-physical line across the 125% seam at `zoom ∈ {0.5,1,2}`, `offset ≠ 0`; the browser
+    assertion reads main-computed `__diag().overlayBounds[id]` (a dropped `/scaleFactor` is `> 4px` off);
+    the **cross-window drag-handoff e2e** (open follow-up) is closed via a `scene.drag` diag seam with a
+    browser overlay as the hardest stress; a broader 2D mixed-DPI case is added.
+  - Verify: `npm run test:e2e` green incl. the new per-kind + drag-handoff specs; full gate green.
+  - Files: `tests/e2e/dpi-alignment.spec.ts`, `tests/e2e/cross-window-drag.spec.ts`,
+    `tests/e2e/nodes.spec.ts`, `src/renderer/canvas/CanvasView.tsx`.
+
+> **CHECKPOINT E (after M5)** — typed-node model + three owned interactive nodes; success criteria 7–11
+> met; the DPI-alignment invariant holds for **every** kind across the 125% seam at `zoom ∈ {0.5,1,2}`,
+> `offset ≠ 0`; `/ship` returns *go* on `feat/vnext-tier1`.
+
+---
+
 ### Resolved decisions
 The SPEC's original Open Questions are all resolved by shipped code: name = **Mosaic**; persistence
 = fingerprint-keyed JSON `layout.json` in `userData` (T3.6); control plane = native launch/control
@@ -231,7 +380,7 @@ SPEC Success Criterion #3. ⚑ **Needs Blake's call** on the intended explicit-c
   is wanted now that bezel default is 0.
 - [ ] **Broader 2D mixed-DPI tests** — the audit added a vertical/2D `viewForDisplay` case, a
   mixed-DPI scaleFactor passthrough, and an irregular L-shape bezel test; still open: 3+ DPIs in
-  L/T arrangements, diagonal-only adjacency, both-axis overlap.
+  L/T arrangements, diagonal-only adjacency, both-axis overlap. *(→ advanced by **T5.12**.)*
 - [ ] **Surface `ALWAYS_SHOW_LAUNCH` in the UI** instead of a source flag; polish the "you are here"
   marker / canvas color patches on the launch screen.
 - [x] **Code-hygiene: retire the owner/mirror remnants** — done in the audit sweep (`0112a17`): the
@@ -246,7 +395,8 @@ SPEC Success Criterion #3. ⚑ **Needs Blake's call** on the intended explicit-c
 - [ ] **Cross-window drag-handoff e2e** — the `scene.drag` broadcast (the riskiest IPC path) is covered
   by unit-level mapping + a single-window drag + geometry seam continuity, but no e2e proves a node
   driven under a second window's cursor across the seam. Needs a `scene.drag` diag seam (`__canvasState`
-  exposes `scene.canvas` only). Deferred. (Audit `mosaic-code-audit`.)
+  exposes `scene.canvas` only). Deferred. (Audit `mosaic-code-audit`.) *(→ closed by **T5.12**, browser
+  overlay as the hardest stress.)*
 - [x] **Diagnostic overlay removed** — the temporary per-window ruler/ticks/readout (`f0a926e`) was
   removed (`86ef702`) once mixed-DPI alignment was signed off; only the minimal read-only
   `window.__diag` seam is kept for the e2e.

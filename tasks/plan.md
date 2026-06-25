@@ -2,8 +2,10 @@
 
 Derived from `SPEC.md`. **Implemented through M4** — M3 (incl. post-Checkpoint-C hardening T3.7
 mixed-DPI / T3.8 cross-window drag) + T4.1 native chrome + T4.2 launch screen + T4.3 Windows
-installer (NSIS + portable). Living record — see `tasks/todo.md` for per-task status,
-`tasks/lessons.md` for the gotchas log, and the git log for post-mortems.
+installer (NSIS + portable). **M5 (v-next: owned nodes, Tier-1) planned + building on
+`feat/vnext-tier1`** — typed-node model + browser / file-browser / Monaco editor nodes (HYBRID render;
+SPEC "v-next: Owned Nodes", rationale in `tasks/vnext-decision.md`). Living record — see `tasks/todo.md`
+for per-task status, `tasks/lessons.md` for the gotchas log, and the git log for post-mortems.
 
 ### Coordinate model (as built) — supersedes the geometry stubs below
 World coordinates are **PHYSICAL px** (1 unit = 1px on a 100% monitor). Canonical render transform:
@@ -70,6 +72,12 @@ terminal across a real bezel." Every task leaves the app launchable.
 | **geom** Pure geometry | T3.1 (TDD) | — | M1, M2 (no shared files) |
 | **M3** Canvas engine | T3.2 → T3.3 → T3.4 → T3.5 → T3.6 | yes (T3.1 first) | — |
 | **M4** Polish | T4.1 / T4.2 / T4.3 | independent | each other |
+| **M5.1** Typed-node model + persistence | T5.1 → T5.2, T5.3 | T5.3 ∥ T5.2 | — (foundation) |
+| **M5.2** Node-render substrate | T5.4, T5.5 → T5.6 | T5.4 ∥ T5.5 | — |
+| **M5.3** Browser node | T5.7 → T5.8 | yes | **M5.4, M5.5** (disjoint files) |
+| **M5.4** File-browser node | T5.9 | — | **M5.3, M5.5** |
+| **M5.5** Editor node (Monaco) | T5.10 | — | **M5.3, M5.4** |
+| **M5.6** Multi-node + DPI regression | T5.11 → T5.12 | yes | — (joins all kinds) |
 
 **Checkpoint A (after M1) — ✅ DONE:** interactive-terminal proof; type `claude` into a pane and
 use its TUI (`daa2fac`, `d6a3ba0`).
@@ -79,10 +87,21 @@ it; each runs an interactive terminal (`47156b1`).
 (`55c1648`, `45b3f69`, `f79c381`). Mixed-DPI + cross-window drag hardened post-C (`f0a926e`, `021abf6`).
 **Checkpoint D (after M4) — ✅ DONE:** launch/control screen (T4.2, `68ede97`/`9a16aca`) +
 native chrome (T4.1) + Windows installer (T4.3, NSIS + portable) done.
+**Checkpoint E (after M5) — v-next owned nodes:** typed-node model + three owned interactive nodes
+(browser / files / editor); success criteria 7–11 met; the DPI-alignment invariant holds for **every**
+kind across the 125% seam at `zoom ∈ {0.5,1,2}`, `offset ≠ 0`; `/ship` returns *go* on `feat/vnext-tier1`.
 
 **Workflow note:** M1, M2, and T3.1 touch disjoint files and can fan out in parallel in the
 `/workflow`. M3 (after T3.1) and M4 are sequential. Recommended: do **M0 → M1 inline** to bank
 the proof, then fan **M2 + T3.1** in parallel, then run M3, then M4.
+
+**v-next (M5) workflow note:** M5.1 → M5.2 are sequential foundations (the typed model + the render
+substrate gate everything). After M5.2, the three node kinds **M5.3 (browser) / M5.4 (files) / M5.5
+(editor)** touch disjoint files (`browser/` vs `files/` vs `editor/` panes + their own main managers)
+and **fan out in worktree-isolated parallel**; M5.6 joins them for the multi-node + mixed-DPI/spanning
+regression. The browser node is the only cross-cutting one (it touches `CanvasView`'s overlay push and
+`node-overlay.ts`), so its overlay-push edits land in M5.2/M5.3 **serially in the main loop** (doctrine
+#7), not in a fan-out.
 
 ## Risks & mitigations
 
@@ -94,6 +113,12 @@ the proof, then fan **M2 + T3.1** in parallel, then run M3, then M4.
 | True multi-monitor behavior isn't CI-testable | **Mostly resolved.** Pure geometry unit tests (T3.1) PLUS `MOSAIC_FAKE_DISPLAYS` injection + `dpi-alignment.spec.ts` reproduce a 3-monitor mixed-DPI rig in CI; physical hotplug/drag still gets a manual pass. (lessons #12) |
 | Many live terminals tax the canvas | xterm `webgl` addon; off-screen pane virtualization deferred to a later milestone. |
 | Renderer security (terminals run arbitrary commands) | **Held from T0.2 (`40d4619`):** `contextIsolation` on, `nodeIntegration` off, sandbox on, typed/validated `contextBridge` IPC. |
+| **v-next:** native browser overlay drifts/lags the DOM (positioned in main, not the CSS transform) | **Mitigated by design (M5.2):** renderer is the SOLE evaluator (`overlayBounds` applies the one canonical transform), main is a dumb applier; bounds pushed from BOTH camera-write sites via one `pushOverlayBounds`; spike confirmed `setBounds`-from-transform lands exactly on prediction incl. negative-x seam; off-identity test catches a dropped `/scaleFactor` (>50px) and a fixed-DIP header. |
+| **v-next:** browser gesture pass-through over the opaque, pointer-opaque, z-above native view (#1 risk) | **Open — T5.8.** A `pointerdown` over the view never reaches the renderer, so a thin always-on-top transparent capture layer is likely mandatory (vs detach/hide-on-gesture); enumerate ALL end-paths idempotently (doctrine #6); decide on Blake's rig. If neither candidate is acceptable → fast-track compositor (b) for the browser kind only. |
+| **v-next:** Monaco hit-testing wrong under an ancestor CSS `scale()` at `zoom≠1` | **Mitigated (M5.5):** reconcile Monaco `layout()` with the canonical zoom (intra-node, not a 2nd transform); click-accuracy test at `zoom ∈ {0.5,2}`, `offset≠0`. |
+| **v-next:** guest web view loads arbitrary sites; new IPC payloads unvalidated | **Mitigated (M5.1/M5.2):** guest `webPreferences` (no `mosaic` preload, `sandbox` on), `setWindowOpenHandler` deny + `will-navigate` http(s)-confined; zero-dep `ipc-guards.ts` validates every payload (`assertHttpUrl`/`assertConfinedPath`), pure-unit-tested. |
+| **v-next:** persistence `VERSION 1→2` wipes every existing user's assignments + cameras | **Mitigated (M5.1):** `loadLayout` becomes a per-version ladder that ACCEPTS a v1 file (never `return null`), coercing missing `kind→'terminal'`; guarded by an absolute-output v1-fixture migration test. |
+| **v-next:** seam-straddling `WebContentsView` clip behavior assumed, not proven | **v1 ships majority-window** (placeholder skeleton in the other window); spike confirmed negative-x clips without error; full dual-window live straddle is a logged follow-up. |
 
 ## Verification discipline
 
