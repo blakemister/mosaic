@@ -5,6 +5,11 @@
 > installer (NSIS + portable). **UI overhaul (PR #1, merged `1687de4`):** liquid-glass chrome +
 > Inter + 6 canvas interactions (ctrl-click focal zoom, shift-drag pan, click-to-raise, minimap,
 > view-lock, double-click add-menu) — design rationale in `SPEC-ui-overhaul.md` / `PLAN-ui-overhaul.md`.
+> **v-next (specced; building on `feat/vnext-tier1`):** a generic typed-node model + three first-class
+> **owned** interactive node kinds — a browser node (`WebContentsView` overlay), a file-browser node,
+> and a Monaco editor node — on the same mixed-DPI canvas; the terminal becomes one `kind` among
+> several. See **"v-next: Owned Nodes (Tier-1)"** below; full design-panel + spike rationale in
+> `tasks/vnext-decision.md`.
 > Living document — reconciled to the code at each post-mortem; see `tasks/lessons.md` for the gotchas
 > log and the git log for fix rationale.
 
@@ -144,6 +149,117 @@ Monitors are **viewports**; canvases are the **documents**. A live, reassignable
   and the whole result is divided by this monitor's `scaleFactor`. A node straddling a seam renders
   in both windows of that canvas. **PTY output is fanned out to ALL windows and filtered by pty id
   in the renderer**; input stays single because only the focused xterm emits keystrokes.
+
+## v-next: Owned Nodes (Tier-1)
+
+Evolve Mosaic from "terminals on a canvas" to a generic **typed-node** workspace with three new
+first-class **owned** node kinds. *Owned* = Mosaic renders the content, so each node is fully
+interactive with **zero foreign-window tricks**. Pure TypeScript / Electron — **no Rust, no native
+addon, no capture sidecar** (that is a later Tier-2 "mirror foreign apps" run). The terminal becomes
+one `kind`. (Graduates the "Maybe later: files / browsers as canvas nodes" scope tier above.)
+
+### The generic node model
+
+`CanvasNode` becomes a **discriminated union on `kind`** (`shared/canvas.ts`):
+
+```ts
+type NodeKind = 'terminal' | 'browser' | 'files' | 'editor';
+type BaseNode = { id; canvasId; x; y; width; height };   // world-space PHYSICAL px — the only fields geometry reads
+type CanvasNode =
+  | (BaseNode & { kind: 'terminal'; ptyId: string })     // ptyId MOVES out of BaseNode into the terminal variant
+  | (BaseNode & { kind: 'browser';  url: string })
+  | (BaseNode & { kind: 'files';    cwd: string })
+  | (BaseNode & { kind: 'editor';   path?: string });    // path optional ⇒ unsaved scratch buffer
+```
+
+The reducer (`applyCanvasAction`), `canvas-store.ts`, and `viewForDisplay`/`minimapRects` operate on
+**base fields only** and need no change — they are kind-agnostic for free. The renderer replaces the
+single `<TerminalPane>` mount with a `kind → body` registry exhaustive over `NodeKind` (a missing kind
+is a compile error). `seedNodes` and the spawn path stamp `kind`.
+
+### Architecture decision — HYBRID (the one real fork, resolved)
+
+Two render strategies were scored by a design panel (3 independent designs + 3 judges) and de-risked
+by a throwaway spike. **Decision: HYBRID.**
+
+- **DOM kinds — `terminal`, `files`, `editor`** render as React children of the world container `<div>`
+  whose single `transform: translate(tx,ty) scale(s)` is applied **once**. They inherit pan/zoom,
+  cross-window drag, the focal-zoom tween, and the DPI-correct landing **for free — zero new transform
+  code, zero new off-identity surface.** (Files and editor are trusted, owned, renderer-DOM content.)
+- **Native-overlay kind — `browser` only.** An arbitrary cross-origin site **cannot** be `loadURL`'d
+  into the trusted sandboxed renderer without destroying `contextIsolation`/`sandbox`/`nodeIntegration`,
+  so the browser node is an out-of-process **`WebContentsView`** positioned by **main** via `setBounds`.
+  Those bounds are computed by **one pure function** that *applies the same canonical
+  `worldContainerTransform`* — never a parallel screen-coord formula (lessons #1/#2):
+
+  ```ts
+  // shared/node-overlay.ts — PURE, table-tested off-identity (zoom≠1 ∧ scaleFactor≠1 ∧ offset≠0), absolute output.
+  // The header lives INSIDE the scaled container, so its inset scales: headerPx · t.scale (NOT fixed DIP).
+  // Round EDGES then derive size (round(x)+round(w) ≠ round(x+w) would open a 1px seam gap).
+  overlayBounds(node, camera, physicalOffset, scaleFactor, headerPx) → DipRect   // == WebContentsView.setBounds space
+  ```
+
+  The **renderer is the sole evaluator; main is a dumb applier** — main owns no transform math, so the
+  two processes cannot drift. Bounds are pushed from **both** camera-write sites (the React render path
+  **and** the `applyFrame` rAF tween) through one `pushOverlayBounds` helper, or the overlay lags the
+  DOM during a focal-zoom tween. Bounds are owned by the canvas keyed to **node id**, not by the
+  placeholder body (an unmounting placeholder must not stop bounds updates).
+
+**Reversibility:** the browser kind's renderer placeholder + `WebContentsViewManager` are the *only*
+things a later move to an offscreen **shared-texture compositor (option b)** swaps — `CanvasView`, the
+node registry, the three DOM kinds, and the pure `overlayBounds` math are untouched. Pure-(b) is
+rejected for v1 (OSR **does not compose popups** — dropdowns/autocomplete/IME — and needs input
+re-synthesis); pure-(a) "overlay everything" is rejected (it demotes three working DOM kinds to opaque,
+axis-aligned, gesture-swallowing overlays for zero interactivity gain). The spike confirmed on this
+build (Electron 42 / Win11): `WebContentsView` + `contentView.addChildView` + integer-DIP `setBounds`
+land **exactly** at the transform's prediction including the negative-x seam-straddle, are interactive,
+and the guest security guards install cleanly.
+
+### Lifecycle, security & IPC (the owned-node template)
+
+- **Lifecycle keyed to the entity, copied from `PtyManager`** (lessons #7): every owned resource —
+  browser `WebContents`, file-browser `FSWatcher`, editor `ITextModel` — is keyed to **node id** with
+  **idempotent create**, **benign-race mutate** (warn on unknown id, never throw), `destroy(id)` **only
+  on explicit `removeNode`**, and a central `destroyAll()` wired once at `before-quit`. **A pane unmount
+  (monitor reassignment, pan-out, window close) NEVER destroys the resource.** The editor's
+  authoritative `ITextModel` stays renderer-side and is **synchronously** serialized (text + dirty +
+  undo) into a main-held blob keyed to node id on unmount — no debounce window — so reassignment loses
+  no unsaved edits.
+- **Guest web-view security** (the existing `webPreferences` cover only the *trusted* Mosaic renderer):
+  the browser `WebContentsView` gets `contextIsolation:true`, `sandbox:true`, `nodeIntegration:false`,
+  **no `mosaic` preload**, `setWindowOpenHandler(() => ({ action:'deny' }))`, a `will-navigate` guard,
+  and **every navigate validated to `http(s)`** (reject `file:`/`javascript:`) before `loadURL`.
+- **IPC** adds additive `BrowserChannel`/`FilesChannel`/`EditorChannel` blocks mirroring `PtyChannel`
+  exactly (`domain:verb` `as const` + derived union, invoke/handle + send/on) in the one contract
+  `shared/types.ts`. The PTY template has **zero runtime payload validation** — the new kinds close that
+  gap with **zero-dep hand-written guards** (`shared/ipc-guards.ts`: `assertHttpUrl`, `assertConfinedPath`
+  via `path.resolve` + allowed-root confinement, `isDipRect`, …), themselves pure-unit-tested. **Monaco
+  is the one new dependency** (renderer `devDependencies`, workers resolving under the packaged path,
+  lesson #15); a schema lib (zod) fails the necessity check.
+
+### Persistence migration (VERSION 1 → 2, never reject)
+
+Nodes are not persisted today (re-seeded each launch). v-next persists per-kind restorable state
+(browser `url`, files `cwd`, editor `path`), so `PersistedLayout` gains `nodes` and `VERSION` bumps to
+**2**. `loadLayout` is rewritten from reject-on-mismatch to a **per-version ladder**: a `version === 1`
+file is **ACCEPTED** (it must NOT `return null` — that would wipe every existing user's assignments +
+cameras), re-seeding/defaulting `nodes` and coercing any node missing `kind → 'terminal'`; `version === 2`
+reads the typed union, coercing an unknown `kind → 'terminal'` (fail-soft `console.warn`, never silent).
+Proven by an **absolute-output** test that loads a **static v1 fixture string** and asserts a
+hand-computed v2 object (not a save→load round-trip). *(This trips the SPEC "Ask first: persisted-format
+/ IPC-contract" boundary; for this autonomous run both are decided additively — see `tasks/vnext-decision.md`.)*
+
+### Non-goals (the refuted traps — hard, permanent)
+
+- **No `SetParent` reparenting of foreign apps** as an embedding foundation — known-broken on Windows
+  (DPI/rescale, focus/activation, message-loop ownership, modal dialogs, DWM composition all break).
+- **No mirror-a-window + synthetic-input** interactivity — permanently refuted (unreliable across
+  DPI/focus/elevation, racy, a security/UX hazard). *(A future passive Tier-2 mirror **without**
+  synthetic input via a native capture sidecar is a separate, deferred run — not this hack.)*
+- **No Rust / native addon / capture sidecar this run.** Tier-1 owns its pixels; nothing embeds,
+  mirrors, or captures a foreign OS window.
+- **No rotation / non-axis-aligned nodes** — native-overlay (a) is axis-aligned only; free transform is
+  the deferred (b) compositor's job.
 
 ## Commands
 
@@ -290,6 +406,38 @@ spawn(req: PtySpawnRequest): void {              // { id, cols, rows, shell?, cw
    cross `BrowserWindow`s). Assigning the monitors to different canvases isolates them.
 5. **Persistence:** monitor→canvas assignments survive an app restart via fingerprint.
 6. **Sync:** pan/zoom on a canvas updates all its monitors together (target <16ms).
+
+### v-next: owned nodes (Tier-1)
+
+7. **Typed node model + migration:** `node.kind ∈ {terminal, browser, files, editor}` is a
+   discriminated union (`shared/canvas.ts`) threaded through `canvas-store.ts`, `persistence.ts`, and
+   the renderer `kind → body` registry; `ptyId` lives only on the `terminal` variant. The **existing
+   terminal e2e stays green unchanged.** `loadLayout` accepts a `VERSION 1` file (does **not**
+   `return null`), coerces any node missing `kind` to `'terminal'` with its exact `ptyId`, and
+   preserves assignments + cameras — proven by a unit test that loads a **static v1 fixture string**
+   and asserts a **hand-computed absolute** v2 object (not a save→load round-trip).
+8. **Browser node (native overlay):** a `WebContentsView` keyed to node id loads a real site, is
+   interactively usable (click / type / focus register), composes native popups (a `<select>` dropdown
+   paints above the canvas), and is positioned by `setBounds` derived from the pure `overlayBounds` (the
+   same `worldContainerTransform`). It **pans/zooms with the canvas at `scaleFactor = 1.25`**, tracks the
+   focal-zoom tween without lag (pushed from both the React render path and `applyFrame`), and
+   **survives monitor reassignment with page state intact** (idempotent create, never killed on
+   unmount, central `destroyAll` at quit). Guest security: no `mosaic` preload, deny `window.open`,
+   `will-navigate` confined to `http(s)`.
+9. **File-browser node:** a renderer-DOM tree navigates the real filesystem (every path payload
+   `path.resolve`'d + confined to an allowed root, `fs` errors propagated not swallowed) and **opens a
+   file into an editor node**; it rides the canonical CSS transform like the terminal (no native bounds).
+10. **Editor node (Monaco):** edits text and reflows on node resize (`editor.layout()`); the
+    `ITextModel` (buffer + undo + dirty flag) is keyed to node id and **survives unmount** (dispose the
+    view, keep the model) so monitor reassignment loses no unsaved edits; clicks land on the correct
+    character at `zoom ∈ {0.5, 2}` (Monaco `layout()` reconciled with the canonical zoom — an intra-node
+    reconcile, not a second transform). Monaco bundled into the renderer; workers resolve under the
+    packaged path.
+11. **Mixed-DPI invariant for new kinds:** `tests/e2e/dpi-alignment.spec.ts` proves every world point of
+    every node kind collapses onto one continuous, uniform-physical-size line across the 125% seam at
+    `zoom ∈ {0.5, 1, 2}`, `offset ≠ 0`. For the browser node the assertion reads the **main-computed**
+    `__diag().overlayBounds[nodeId]` (not the placeholder's `boundingBox()`), and a `scaleFactor`-dropped
+    landing is `> 4px` off so a regression cannot pass.
 
 ## Resolved decisions
 
