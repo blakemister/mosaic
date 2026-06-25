@@ -129,10 +129,10 @@ test('one marker per node — markers track the node set 1:1 across add/remove (
   const before = await nodeCount(page);
   await expect.poll(() => markerCount(page)).toBe(before); // markers already match the seeded nodes
 
-  await addNode(page, { id: 'mm-1', canvasId, x: 4000, y: 200, width: 800, height: 480, ptyId: 'mm-1' });
+  await addNode(page, { kind: 'terminal', id: 'mm-1', canvasId, x: 4000, y: 200, width: 800, height: 480, ptyId: 'mm-1' });
   await expect.poll(() => markerCount(page)).toBe(before + 1);
 
-  await addNode(page, { id: 'mm-2', canvasId, x: 5200, y: 900, width: 800, height: 480, ptyId: 'mm-2' });
+  await addNode(page, { kind: 'terminal', id: 'mm-2', canvasId, x: 5200, y: 900, width: 800, height: 480, ptyId: 'mm-2' });
   await expect.poll(() => markerCount(page)).toBe(before + 2);
 
   await removeNode(page, 'mm-1');

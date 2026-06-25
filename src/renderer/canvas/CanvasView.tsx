@@ -227,6 +227,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
     dispatchCanvas({
       type: 'addNode',
       node: {
+        kind: 'terminal',
         id,
         canvasId,
         x: menu.world.x - HEADER_H,

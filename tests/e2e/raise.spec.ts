@@ -135,6 +135,7 @@ test.describe('click-to-raise (single window)', () => {
     // the right so the rear node's LEFT strip stays exposed and hittable.
     const r = (await readCanvas(page)).nodes[rear]!;
     await addNode(page, {
+      kind: 'terminal',
       id: front,
       canvasId,
       x: r.x + 360,

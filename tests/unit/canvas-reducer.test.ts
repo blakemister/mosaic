@@ -8,6 +8,7 @@ import {
 } from '../../src/shared/canvas';
 
 const node = (id: string, canvasId = 'main', x = 0, y = 0): CanvasNode => ({
+  kind: 'terminal',
   id,
   canvasId,
   x,
@@ -15,6 +16,19 @@ const node = (id: string, canvasId = 'main', x = 0, y = 0): CanvasNode => ({
   width: 800,
   height: 480,
   ptyId: id,
+});
+
+/** A non-terminal variant, to prove the reducer is kind-agnostic and preserves
+ *  both the `kind` discriminant and the variant's own field across mutations. */
+const browserNode = (id: string, url = 'https://example.com', canvasId = 'main'): CanvasNode => ({
+  kind: 'browser',
+  id,
+  canvasId,
+  x: 0,
+  y: 0,
+  width: 800,
+  height: 480,
+  url,
 });
 
 describe('applyCanvasAction', () => {
@@ -77,6 +91,26 @@ describe('applyCanvasAction', () => {
       const s = applyCanvasAction(createCanvasState(), { type: 'addNode', node: node('n1') });
       expect(applyCanvasAction(s, { type: 'moveNode', id: 'ghost', x: 1, y: 1 })).toBe(s);
       expect(applyCanvasAction(s, { type: 'removeNode', id: 'ghost' })).toBe(s);
+    });
+
+    it('move/raise preserve a non-terminal variant: its kind discriminant AND its own field', () => {
+      // A terminal-only assumption would drop `kind`/`url` here; the reducer must be kind-agnostic.
+      let s = applyCanvasAction(createCanvasState(), { type: 'addNode', node: browserNode('b1', 'https://anthropic.com') });
+      s = applyCanvasAction(s, { type: 'addNode', node: node('t2') }); // a second node so b1 isn't already on top
+      s = applyCanvasAction(s, { type: 'moveNode', id: 'b1', x: 1200, y: -300 });
+      const movedThenRaised = applyCanvasAction(s, { type: 'raiseNode', id: 'b1' });
+      const b = movedThenRaised.nodes.b1;
+      expect(b).toEqual({
+        kind: 'browser',
+        id: 'b1',
+        canvasId: 'main',
+        x: 1200,
+        y: -300,
+        width: 800,
+        height: 480,
+        url: 'https://anthropic.com',
+      });
+      expect(Object.keys(movedThenRaised.nodes)).toEqual(['t2', 'b1']); // raised to top
     });
 
     // ── Feature 4: raiseNode (reinsert last = highest paint order) ─────────────

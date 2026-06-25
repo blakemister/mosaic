@@ -40,7 +40,7 @@ const baseScene = (): Scene => {
 
 const node = (id: string, x: number, y: number, canvasId = 'main') => ({
   type: 'addNode' as const,
-  node: { id, canvasId, x, y, width: 800, height: 480, ptyId: id },
+  node: { kind: 'terminal' as const, id, canvasId, x, y, width: 800, height: 480, ptyId: id },
 });
 
 describe('minimapRects', () => {

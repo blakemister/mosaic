@@ -10,8 +10,13 @@ import type { Bounds, Camera, Point, WorldRect } from './geometry';
 export type CanvasId = string;
 export type NodeId = string;
 
-/** A terminal node living at world coordinates on a canvas. */
-export type CanvasNode = {
+/** The node kinds a canvas can host. `terminal` is the original; `browser`,
+ *  `files`, and `editor` are the v-next owned nodes. */
+export type NodeKind = 'terminal' | 'browser' | 'files' | 'editor';
+
+/** The fields EVERY node carries regardless of kind — the only ones the reducer,
+ *  geometry, and minimap read, so they stay kind-agnostic. World-space, physical px. */
+export type BaseNode = {
   id: NodeId;
   canvasId: CanvasId;
   /** World-space top-left. */
@@ -20,9 +25,20 @@ export type CanvasNode = {
   /** World-space size. */
   width: number;
   height: number;
-  /** The PTY backing this terminal (the pane's id). */
-  ptyId: string;
 };
+
+/** A terminal node — owns a PTY (the pane's id). */
+export type TerminalNode = BaseNode & { kind: 'terminal'; ptyId: string };
+/** A browser node — a native WebContentsView overlay loading `url`. */
+export type BrowserNode = BaseNode & { kind: 'browser'; url: string };
+/** A file-browser node rooted at `cwd`. */
+export type FilesNode = BaseNode & { kind: 'files'; cwd: string };
+/** A Monaco editor node editing `path` (absent ⇒ an unsaved scratch buffer). */
+export type EditorNode = BaseNode & { kind: 'editor'; path?: string };
+
+/** A node living at world coordinates on a canvas — discriminated on {@link NodeKind}.
+ *  Only its own variant carries its resource handle (`ptyId`/`url`/`cwd`/`path`). */
+export type CanvasNode = TerminalNode | BrowserNode | FilesNode | EditorNode;
 
 /** The whole canvas world: monitor→canvas assignments, per-canvas cameras, nodes. */
 export type CanvasState = {

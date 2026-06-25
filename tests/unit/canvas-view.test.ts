@@ -54,7 +54,7 @@ describe('viewForDisplay', () => {
   it('shares the camera and exposes every canvas node to both windows (spanning)', () => {
     const s = apply(baseScene(), {
       type: 'addNode',
-      node: { id: 'n1', canvasId: 'main', x: 100, y: 100, width: 800, height: 480, ptyId: 'n1' },
+      node: { kind: 'terminal', id: 'n1', canvasId: 'main', x: 100, y: 100, width: 800, height: 480, ptyId: 'n1' },
     });
     const a = viewForDisplay(s, 'A');
     const b = viewForDisplay(s, 'B');
@@ -67,8 +67,8 @@ describe('viewForDisplay', () => {
     // Two overlapping nodes on 'main' (A added first, B second) — B starts on top.
     let s = apply(
       baseScene(),
-      { type: 'addNode', node: { id: 'A', canvasId: 'main', x: 100, y: 100, width: 800, height: 480, ptyId: 'A' } },
-      { type: 'addNode', node: { id: 'B', canvasId: 'main', x: 120, y: 120, width: 800, height: 480, ptyId: 'B' } },
+      { type: 'addNode', node: { kind: 'terminal', id: 'A', canvasId: 'main', x: 100, y: 100, width: 800, height: 480, ptyId: 'A' } },
+      { type: 'addNode', node: { kind: 'terminal', id: 'B', canvasId: 'main', x: 120, y: 120, width: 800, height: 480, ptyId: 'B' } },
     );
     // Both windows see [A, B] (insertion order = paint order, last = top).
     expect(viewForDisplay(s, 'A')?.nodes.map((n) => n.id)).toEqual(['A', 'B']);
@@ -85,7 +85,7 @@ describe('viewForDisplay', () => {
     const s = apply(
       baseScene(),
       { type: 'assignMonitor', displayId: 'B', canvasId: 'other' },
-      { type: 'addNode', node: { id: 'na', canvasId: 'main', x: 0, y: 0, width: 800, height: 480, ptyId: 'na' } },
+      { type: 'addNode', node: { kind: 'terminal', id: 'na', canvasId: 'main', x: 0, y: 0, width: 800, height: 480, ptyId: 'na' } },
     );
     expect(viewForDisplay(s, 'A')?.nodes.map((n) => n.id)).toEqual(['na']);
     expect(viewForDisplay(s, 'B')?.nodes).toEqual([]); // B is on 'other' — sees nothing from 'main'

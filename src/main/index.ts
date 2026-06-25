@@ -63,6 +63,7 @@ const seedNodes = (store: CanvasStore, set: DisplaySet): void => {
     store.dispatch({
       type: 'addNode',
       node: {
+        kind: 'terminal',
         id,
         canvasId,
         x: offset.x + 40,
