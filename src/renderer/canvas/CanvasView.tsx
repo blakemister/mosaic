@@ -302,8 +302,12 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
         // `cwd: ''` ⇒ the allowed root (the home dir) — main maps the empty path, so
         // the renderer needs no absolute root path it can't compute (T5.9).
         dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'files', cwd: '' } });
+      } else if (kind === 'editor') {
+        // No `path` ⇒ a scratch buffer (T5.10). A files node opens a FILE by
+        // dispatching an editor node WITH a `path`; this menu spawn is the empty case.
+        dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'editor' } });
       } else {
-        // terminal is the fallthrough; editor lands in T5.10.
+        // terminal is the fallthrough.
         dispatchCanvas({ type: 'addNode', node: { ...base, kind: 'terminal', ptyId: id } });
       }
       setMenu(null);
@@ -513,6 +517,7 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
             { glyph: '>_', label: 'Terminal', sub: 'Claude Code session', onPick: () => spawn('terminal') },
             { glyph: '«»', label: 'Browser', sub: 'Web view', onPick: () => spawn('browser') },
             { glyph: '▤', label: 'Files', sub: 'File browser', onPick: () => spawn('files') },
+            { glyph: '</>', label: 'Editor', sub: 'Code editor', onPick: () => spawn('editor') },
           ]}
         />
       )}

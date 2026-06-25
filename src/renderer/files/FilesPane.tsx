@@ -16,7 +16,7 @@ const NODE_H = 480;
  *
  * Navigation is renderer-local React state: clicking a directory re-reads into it,
  * a `..` row walks back up, and clicking a FILE opens it in a sibling `editor` node
- * (placeholder until T5.10 — the file-open WIRING is what this task delivers). Every
+ * (a real Monaco editor as of T5.10, which reads the path via files.readFile). Every
  * directory read / file open goes through `window.mosaic.files.*` (INVOKE), so an
  * `fs` error rejects the promise and is shown IN the pane, never crashing it.
  *
@@ -81,8 +81,8 @@ const FilesPaneView = ({ id }: { id: NodeId }) => {
     openFileInEditor(entry.path);
   };
 
-  // Open a file in a NEW editor node near this files node (T5.10 will give it a real
-  // Monaco body; today it shows the Editor placeholder — the WIRING is the point).
+  // Open a file in a NEW editor node near this files node — a real Monaco editor
+  // (T5.10) that reads the path through files.readFile and edits it in memory.
   // Placed with a small cascade offset so it doesn't sit exactly under this node.
   const openFileInEditor = (filePath: string): void => {
     if (!node) return;
