@@ -3,6 +3,7 @@ import {
   applyCanvasAction,
   createCanvasState,
   DEFAULT_CAMERA,
+  isCanvasNode,
   type CanvasNode,
   type CanvasState,
 } from '../../src/shared/canvas';
@@ -159,5 +160,39 @@ describe('applyCanvasAction', () => {
     expect(() => applyCanvasAction(frozen, { type: 'assignMonitor', displayId: 'd1', canvasId: 'main' })).not.toThrow();
     expect(() => applyCanvasAction(frozen, { type: 'addNode', node: node('n1') })).not.toThrow();
     expect(base).toEqual(createCanvasState()); // original still empty
+  });
+});
+
+describe('isCanvasNode (IPC boundary guard for an untrusted renderer)', () => {
+  const base = { id: 'n', canvasId: 'main', x: 10, y: 20, width: 800, height: 480 };
+
+  it('accepts each valid variant', () => {
+    expect(isCanvasNode({ ...base, kind: 'terminal', ptyId: 'p' })).toBe(true);
+    expect(isCanvasNode({ ...base, kind: 'browser', url: 'https://x.test' })).toBe(true);
+    expect(isCanvasNode({ ...base, kind: 'files', cwd: 'C:/x' })).toBe(true);
+    expect(isCanvasNode({ ...base, kind: 'editor', path: '/a/b.ts' })).toBe(true);
+    expect(isCanvasNode({ ...base, kind: 'editor' })).toBe(true); // path optional (scratch buffer)
+  });
+
+  it('REJECTS an unknown or missing kind (the NODE_BODIES[unknown] render-crash vector)', () => {
+    expect(isCanvasNode({ ...base, kind: 'video', src: 'x' })).toBe(false);
+    expect(isCanvasNode({ ...base })).toBe(false); // no kind
+    expect(isCanvasNode({ ...base, kind: 42 })).toBe(false);
+  });
+
+  it('rejects a variant missing its own field', () => {
+    expect(isCanvasNode({ ...base, kind: 'terminal' })).toBe(false); // no ptyId
+    expect(isCanvasNode({ ...base, kind: 'browser' })).toBe(false); // no url
+    expect(isCanvasNode({ ...base, kind: 'files' })).toBe(false); // no cwd
+    expect(isCanvasNode({ ...base, kind: 'editor', path: 42 })).toBe(false); // non-string path
+  });
+
+  it('rejects bad base geometry (missing id, non-finite or non-positive size)', () => {
+    expect(isCanvasNode({ ...base, id: '', kind: 'terminal', ptyId: 'p' })).toBe(false);
+    expect(isCanvasNode({ ...base, x: Number.NaN, kind: 'terminal', ptyId: 'p' })).toBe(false);
+    expect(isCanvasNode({ ...base, width: 0, kind: 'terminal', ptyId: 'p' })).toBe(false);
+    expect(isCanvasNode({ ...base, height: -5, kind: 'terminal', ptyId: 'p' })).toBe(false);
+    expect(isCanvasNode(null)).toBe(false);
+    expect(isCanvasNode('node')).toBe(false);
   });
 });

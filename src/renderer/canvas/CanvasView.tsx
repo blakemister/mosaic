@@ -23,7 +23,7 @@ import { dispatchCanvas, useCanvasStore } from '../store';
 import { AddMenu, MENU_H, MENU_W } from './AddMenu';
 import { useCamera } from './useCamera';
 import { useCameraAnimation } from './useCameraAnimation';
-import { TerminalPane } from '../terminal/TerminalPane';
+import { NODE_BODIES } from './node-registry';
 
 const NODE_W = 800;
 const NODE_H = 480;
@@ -391,26 +391,33 @@ export const CanvasView = ({ displayId }: { displayId: string }) => {
           transform: `translate(${t.translateX}px, ${t.translateY}px) scale(${t.scale})`,
         }}
       >
-        {nodes.map((n) => (
-          <div
-            key={n.id}
-            data-node-id={n.id}
-            // Raise (F4): a body press bubbles here (header presses raise via startDrag
-            // + stopPropagation before reaching this handler). We deliberately do NOT
-            // stopPropagation — the pan gate (useCamera, isPan) already ignores a left
-            // press whose target is a node child, so leaving propagation intact lets the
-            // capture-phase precedence gate (shift-pan / ctrl-zoom) still observe it.
-            onPointerDown={(e) => raiseOnPress(e, n.id)}
-            style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}
-          >
-            <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
-              <span style={headerLabel}>{n.id.slice(0, 8)}</span>
+        {nodes.map((n) => {
+          const Body = NODE_BODIES[n.kind];
+          // The terminal's body keys on its PTY id (its long-lived resource handle); the
+          // owned-node kinds key on the node id. NODE_BODIES is exhaustive over NodeKind,
+          // so no kind silently falls back to a terminal (the T5.1 audit's must-fix).
+          const bodyId = n.kind === 'terminal' ? n.ptyId : n.id;
+          return (
+            <div
+              key={n.id}
+              data-node-id={n.id}
+              // Raise (F4): a body press bubbles here (header presses raise via startDrag
+              // + stopPropagation before reaching this handler). We deliberately do NOT
+              // stopPropagation — the pan gate (useCamera, isPan) already ignores a left
+              // press whose target is a node child, so leaving propagation intact lets the
+              // capture-phase precedence gate (shift-pan / ctrl-zoom) still observe it.
+              onPointerDown={(e) => raiseOnPress(e, n.id)}
+              style={{ ...nodeStyle, left: n.x, top: n.y, width: n.width, height: n.height }}
+            >
+              <div style={headerStyle} onPointerDown={(e) => startDrag(e, n)}>
+                <span style={headerLabel}>{n.id.slice(0, 8)}</span>
+              </div>
+              <div style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, bottom: 0 }}>
+                <Body id={bodyId} />
+              </div>
             </div>
-            <div style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, bottom: 0 }}>
-              <TerminalPane id={n.id} />
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* F7 add-menu: a sibling of the world container, AFTER it in DOM, INSIDE the

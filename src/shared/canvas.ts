@@ -6,6 +6,7 @@
  */
 import { groupByCanvas } from './geometry';
 import type { Bounds, Camera, Point, WorldRect } from './geometry';
+import { isFiniteNumber, isNonEmptyString } from './ipc-guards';
 
 export type CanvasId = string;
 export type NodeId = string;
@@ -39,6 +40,33 @@ export type EditorNode = BaseNode & { kind: 'editor'; path?: string };
 /** A node living at world coordinates on a canvas — discriminated on {@link NodeKind}.
  *  Only its own variant carries its resource handle (`ptyId`/`url`/`cwd`/`path`). */
 export type CanvasNode = TerminalNode | BrowserNode | FilesNode | EditorNode;
+
+/**
+ * Structural guard for a node arriving over IPC. The renderer is untrusted (it
+ * runs arbitrary commands/sites), and `canvas:action` is dispatched into the
+ * reducer with no validation, so an `addNode` with an unknown `kind` would land
+ * in `nodes` and crash the render (`NODE_BODIES[unknown]` is `undefined`).
+ * Validates the discriminant, the base geometry, and the variant's own field.
+ */
+export const isCanvasNode = (v: unknown): v is CanvasNode => {
+  if (typeof v !== 'object' || v === null) return false;
+  const n = v as Record<string, unknown>;
+  if (!isNonEmptyString(n.id) || !isNonEmptyString(n.canvasId)) return false;
+  if (!isFiniteNumber(n.x) || !isFiniteNumber(n.y) || !isFiniteNumber(n.width) || !isFiniteNumber(n.height)) return false;
+  if (n.width <= 0 || n.height <= 0) return false;
+  switch (n.kind) {
+    case 'terminal':
+      return isNonEmptyString(n.ptyId);
+    case 'browser':
+      return isNonEmptyString(n.url);
+    case 'files':
+      return isNonEmptyString(n.cwd);
+    case 'editor':
+      return n.path === undefined || typeof n.path === 'string';
+    default:
+      return false; // unknown/missing kind ⇒ reject (a NODE_BODIES[kind] miss crashes the render)
+  }
+};
 
 /** The whole canvas world: monitor→canvas assignments, per-canvas cameras, nodes. */
 export type CanvasState = {

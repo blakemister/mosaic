@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import { CanvasChannel, PtyChannel } from '@shared/types';
 import type { PtyData, PtyExit, PtyInput, PtyResize, PtySpawnRequest } from '@shared/types';
+import { isCanvasNode } from '@shared/canvas';
 import type { CanvasAction, DragState } from '@shared/canvas';
 import { PtyManager } from './pty-manager';
 import type { CanvasStore } from './canvas-store';
@@ -35,7 +36,15 @@ export const registerPtyIpc = (): PtyManager => {
 /** Wire the renderer↔CanvasStore channels: fetch the snapshot, dispatch actions. */
 export const registerCanvasIpc = (store: CanvasStore): void => {
   ipcMain.handle(CanvasChannel.GetState, () => store.scene);
-  ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => store.dispatch(action));
+  ipcMain.on(CanvasChannel.Action, (_event, action: CanvasAction) => {
+    // The renderer is untrusted: reject an addNode whose node fails the structural
+    // guard (e.g. an unknown kind), which would otherwise crash every window's render.
+    if (action?.type === 'addNode' && !isCanvasNode(action.node)) {
+      console.warn('Mosaic: rejecting addNode with an invalid node payload');
+      return;
+    }
+    store.dispatch(action);
+  });
   ipcMain.on(CanvasChannel.SetEntered, (_event, entered: boolean) => store.setEntered(entered));
   ipcMain.on(CanvasChannel.SetLocked, (_event, locked: boolean) => store.setLocked(locked));
   ipcMain.on(CanvasChannel.SetDrag, (_event, drag: DragState | null) => store.setDrag(drag));
