@@ -126,13 +126,17 @@ void app.whenReady().then(() => {
       canvasStore.dispatch({ type: 'setCamera', canvasId, camera });
     }
     ensureAssigned(canvasStore, displayManager.displaySet);
+    // Restore persisted nodes BEFORE seeding, so seedNodes only fills displays
+    // that don't already have their `term-<id>` node (a restored terminal keeps
+    // its saved id ⇒ no duplicate). Browser/files/editor nodes restore here too.
+    for (const node of saved?.nodes ?? []) canvasStore.dispatch({ type: 'addNode', node });
     seedNodes(canvasStore, displayManager.displaySet);
     canvasStore.setDisplays(toGeometry(displayManager.displaySet));
   });
   registerCanvasIpc(canvasStore);
 
   // Persist layout. Assignments are low-frequency + important → saved immediately;
-  // cameras are high-frequency (pan/zoom) → debounced; node edits aren't persisted.
+  // cameras (pan/zoom) and node edits (add/move/remove/raise) are high-frequency → debounced.
   const fingerprintOf = (displayId: string): string | undefined =>
     displayManager.displaySet.displays.find((d) => d.id === displayId)?.fingerprint;
   const persistNow = (): void => {
@@ -144,7 +148,14 @@ void app.whenReady().then(() => {
     const cameras = Object.fromEntries(
       Object.entries(canvasStore.state.cameras).filter(([canvasId]) => liveCanvases.has(canvasId)),
     );
-    saveLayout(layoutPath, { assignmentsByFingerprint: persistedAssignments, cameras });
+    // Don't persist auto-seeded per-display terminals (`term-<displayId>`): seedNodes
+    // re-creates them each launch, and Electron's display id is volatile across
+    // reboots, so persisting them would accumulate a stale orphan every boot.
+    // User-spawned terminals (uuid id) and browser/files/editor nodes DO persist.
+    const nodes = Object.values(canvasStore.state.nodes).filter(
+      (n) => !(n.kind === 'terminal' && n.id.startsWith('term-')),
+    );
+    saveLayout(layoutPath, { assignmentsByFingerprint: persistedAssignments, cameras, nodes });
   };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   const scheduleSave = (): void => {
@@ -153,7 +164,14 @@ void app.whenReady().then(() => {
   };
   canvasStore.setOnChange((action) => {
     if (action.type === 'assignMonitor') persistNow();
-    else if (action.type === 'setCamera') scheduleSave();
+    else if (
+      action.type === 'setCamera' ||
+      action.type === 'addNode' ||
+      action.type === 'moveNode' ||
+      action.type === 'removeNode' ||
+      action.type === 'raiseNode'
+    )
+      scheduleSave();
   });
 
   // One frameless window per physical monitor, pinned to its bounds; reconciled

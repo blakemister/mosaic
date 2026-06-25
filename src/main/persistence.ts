@@ -1,8 +1,17 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Camera } from '@shared/geometry';
+import type { BaseNode, CanvasNode } from '@shared/canvas';
+import { isFiniteNumber, isHttpUrl, isNonEmptyString } from '@shared/ipc-guards';
 
-const VERSION = 1;
+/**
+ * Persisted-layout schema version. v1 persisted only assignments + cameras; v2
+ * adds `nodes` (so a browser url / files cwd / editor path survives a restart).
+ * Bumping this is back-compat ONLY because {@link loadLayout} is a per-version
+ * ladder that ACCEPTS a v1 file — never a reject-on-mismatch (that would wipe
+ * every existing user's assignments).
+ */
+const VERSION = 2;
 
 /**
  * The persisted canvas layout. Assignments are keyed by the stable display
@@ -15,6 +24,8 @@ export type PersistedLayout = {
   assignmentsByFingerprint: Record<string, string>;
   /** canvas id → camera. */
   cameras: Record<string, Camera>;
+  /** Nodes at world coords, kind-tagged. New in v2 (v1 persisted no nodes). */
+  nodes: CanvasNode[];
 };
 
 /** Live assignments (displayId→canvasId) → fingerprint-keyed for persistence. */
@@ -49,7 +60,75 @@ export const fromFingerprintAssignments = (
   return out;
 };
 
-/** Read the layout file. Null if missing; warns + null if corrupt/unknown shape. */
+/**
+ * Validate + coerce one persisted node. Returns null (dropping it, fail-soft) for
+ * a structurally invalid node or a typed variant missing its own field. A node
+ * with a MISSING or UNKNOWN `kind` is coerced to a terminal (the legacy/untyped
+ * case — keeps the user's pane rather than discarding it).
+ */
+const coerceNode = (raw: unknown): CanvasNode | null => {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const { id, canvasId, x, y, width, height } = r;
+  if (!isNonEmptyString(id) || !isNonEmptyString(canvasId)) return null;
+  if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(width) || !isFiniteNumber(height)) return null;
+  if (width <= 0 || height <= 0) return null; // a real node has positive size (no invisible 0×0 zombies)
+  const base: BaseNode = { id, canvasId, x, y, width, height };
+  const ptyId = isNonEmptyString(r.ptyId) ? r.ptyId : base.id;
+  switch (r.kind) {
+    case 'browser':
+      // Validate the url on RESTORE too, not just at the IPC boundary: a tampered
+      // layout.json must never make a browser node load file:// or javascript:.
+      if (isNonEmptyString(r.url) && isHttpUrl(r.url)) return { ...base, kind: 'browser', url: r.url };
+      console.warn(`Mosaic: dropping browser node ${base.id} with missing or non-http(s) url`);
+      return null;
+    case 'files':
+      if (isNonEmptyString(r.cwd)) return { ...base, kind: 'files', cwd: r.cwd };
+      console.warn(`Mosaic: dropping files node ${base.id} with no cwd`);
+      return null;
+    case 'editor':
+      return isNonEmptyString(r.path) ? { ...base, kind: 'editor', path: r.path } : { ...base, kind: 'editor' };
+    case 'terminal':
+      return { ...base, kind: 'terminal', ptyId };
+    default:
+      if (r.kind !== undefined)
+        console.warn(`Mosaic: node ${base.id} has unknown kind ${JSON.stringify(r.kind)}; treating as terminal`);
+      return { ...base, kind: 'terminal', ptyId };
+  }
+};
+
+/** Validate + coerce a persisted nodes array (drops malformed entries). */
+const migrateNodes = (raw: unknown): CanvasNode[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: CanvasNode[] = [];
+  for (const item of raw) {
+    const node = coerceNode(item);
+    if (node) out.push(node);
+  }
+  return out;
+};
+
+/** Drop a non-object/array `cameras` map and any camera with a non-finite field —
+ *  an unvalidated `panX:"x"`/`Infinity` would silently void the CSS transform. */
+const coerceCameras = (raw: unknown): Record<string, Camera> => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const out: Record<string, Camera> = {};
+  for (const [canvasId, cam] of Object.entries(raw)) {
+    if (typeof cam !== 'object' || cam === null) continue;
+    const c = cam as Record<string, unknown>;
+    if (isFiniteNumber(c.panX) && isFiniteNumber(c.panY) && isFiniteNumber(c.zoom)) {
+      out[canvasId] = { panX: c.panX, panY: c.panY, zoom: c.zoom };
+    }
+  }
+  return out;
+};
+
+/**
+ * Read the layout file. Null if missing/corrupt/unknown-version. A **per-version
+ * migration ladder**, NOT reject-on-mismatch: a v1 file is upgraded in place to
+ * v2 (assignments + cameras preserved, nodes defaulted/migrated) — returning null
+ * for a v1 file would wipe every existing user's layout on upgrade.
+ */
 export const loadLayout = (path: string): PersistedLayout | null => {
   let raw: string;
   try {
@@ -57,28 +136,56 @@ export const loadLayout = (path: string): PersistedLayout | null => {
   } catch {
     return null; // no file yet — fresh start
   }
+  let data: unknown;
   try {
-    const data = JSON.parse(raw) as Partial<PersistedLayout>;
-    if (data.version === VERSION && data.assignmentsByFingerprint && typeof data.assignmentsByFingerprint === 'object') {
-      return {
-        version: VERSION,
-        assignmentsByFingerprint: data.assignmentsByFingerprint,
-        cameras: data.cameras ?? {},
-      };
-    }
-    console.warn('Mosaic: ignoring layout file with unrecognized version/shape');
-    return null;
+    data = JSON.parse(raw);
   } catch {
     console.warn('Mosaic: ignoring corrupt layout file');
     return null;
   }
+  if (typeof data !== 'object' || data === null) {
+    console.warn('Mosaic: ignoring layout file with unrecognized shape');
+    return null;
+  }
+  const d = data as { version?: unknown; assignmentsByFingerprint?: unknown; cameras?: unknown; nodes?: unknown };
+  // An array also satisfies `typeof === 'object'` — reject it explicitly, else it
+  // would cast to a Record with numeric keys, restoring NO assignments while
+  // `saved !== null` suppresses the launch screen (a silently-empty workspace).
+  if (
+    !d.assignmentsByFingerprint ||
+    typeof d.assignmentsByFingerprint !== 'object' ||
+    Array.isArray(d.assignmentsByFingerprint)
+  ) {
+    console.warn('Mosaic: ignoring layout file with unrecognized version/shape');
+    return null;
+  }
+  if (d.version !== 1 && d.version !== VERSION) {
+    console.warn(`Mosaic: ignoring layout file with unrecognized version ${JSON.stringify(d.version)}`);
+    return null;
+  }
+  // v1 has no `nodes` key → migrateNodes(undefined) === []. v2 → validate + coerce.
+  return {
+    version: VERSION,
+    assignmentsByFingerprint: d.assignmentsByFingerprint as Record<string, string>,
+    cameras: coerceCameras(d.cameras),
+    nodes: migrateNodes(d.nodes),
+  };
 };
 
 /** Write the layout file atomically (temp file + rename) so a crash mid-write
- *  can't truncate the live file. */
-export const saveLayout = (path: string, layout: Omit<PersistedLayout, 'version'>): void => {
+ *  can't truncate the live file. `nodes` is optional (defaults to none). */
+export const saveLayout = (
+  path: string,
+  layout: Omit<PersistedLayout, 'version' | 'nodes'> & { nodes?: readonly CanvasNode[] },
+): void => {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ version: VERSION, ...layout }, null, 2), 'utf8');
+  const body: PersistedLayout = {
+    version: VERSION,
+    assignmentsByFingerprint: layout.assignmentsByFingerprint,
+    cameras: layout.cameras,
+    nodes: [...(layout.nodes ?? [])],
+  };
+  writeFileSync(tmp, JSON.stringify(body, null, 2), 'utf8');
   renameSync(tmp, path);
 };

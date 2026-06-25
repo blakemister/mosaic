@@ -151,8 +151,9 @@ export const applyCanvasAction = (state: CanvasState, action: CanvasAction): Can
     case 'raiseNode': {
       // Raise to the top of the canvas's paint order == move the node's key last
       // in the `nodes` Record (render order is `Object.values` insertion order, so
-      // later-in-array paints on top — see CanvasView). Session-only (node order is
-      // not persisted, D-Q1). No numeric z, no PersistedLayout bump.
+      // later-in-array paints on top — see CanvasView). No numeric z. Paint order is
+      // persisted as the nodes-array order for persisted kinds (browser/files/editor +
+      // user terminals); auto-seeded `term-<id>` terminals are re-seeded, not persisted.
       const node = state.nodes[action.id];
       if (!node) return state; // unknown/removed id — no-op, same reference
       const keys = Object.keys(state.nodes);
