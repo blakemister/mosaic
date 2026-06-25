@@ -420,6 +420,12 @@ From the independent pre-merge review (verdict: MERGE-WITH-FOLLOWUPS, **no block
   passes 2/2 in isolation (~3.8s) but its 10s internal `waitFor` can time out when the full suite runs
   (real shell + heavier import time), making the gate non-deterministic in constrained environments.
   Bump that test's timeout or isolate the real-PTY test. (Not a regression — pty files untouched by PR #1.)
+- [ ] **ctrl-zoom F2-A3/A4 focal-zoom e2e flake** — `tests/e2e/ctrl-zoom.spec.ts:106/122` ctrl-click the
+  terminal body at `zoom 0.5`; ~25% of runs Playwright reports the CSS-`scale()`d `.xterm` as "outside
+  the viewport" and the click times out (the fixed canvas can't scroll). Pre-existing (predates v-next;
+  the terminal renders identically through the T5.4 registry). Mitigated with `retries: 2` in
+  `playwright.config.ts`; properly stabilize by clicking via a frozen viewport coordinate or
+  `{ force: true }` instead of the scaled element's box. (Surfaced during the M5 e2e runs.)
 - [ ] **Minimap viewport rect can go stale on bare window resize** — `Minimap.tsx` reads
   `window.innerWidth/Height` during render with no `resize` listener, so the "you-are-here" rect only
   refreshes on the next camera change. Add a `resize` listener (bump a counter) or accept the
