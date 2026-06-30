@@ -8,6 +8,11 @@ migration + browser (native `WebContentsView` overlay) / file-browser (realpath-
 editor nodes (HYBRID render; SPEC "v-next: Owned Nodes", rationale in `tasks/vnext-decision.md`); each
 adversarially + in-app verified, cross-cutting gauntlet applied (lessons #17–#23), `/ship` = GO. Living
 record — see `tasks/todo.md` for per-task status, `tasks/lessons.md` for the gotchas log, git for post-mortems.
+**Post-M5 (UI-gap follow-ups, `feat/vnext-tier1`) — DONE:** node + canvas removal with resource teardown
+(`595c067`), minimap click-to-recenter (`191a967`), editor Ctrl+S save-to-disk (`58ef709`), and browser
+nav chrome — address bar / back-forward-reload / loading (`a65cef7`); tracked in `tasks/vnext-ui-gap-roadmap.md`.
+Still open: browser gesture pass-through (T5.8), persisting a navigated url, node resize, header identity,
+"open terminal here".
 
 ### Coordinate model (as built) — supersedes the geometry stubs below
 World coordinates are **PHYSICAL px** (1 unit = 1px on a 100% monitor). Canonical render transform:

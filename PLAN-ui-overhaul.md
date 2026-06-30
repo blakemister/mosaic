@@ -1,5 +1,10 @@
 # Plan: Mosaic UI Overhaul — Autonomous Execution
 
+> STATUS: SHIPPED — executed and merged to main via PR #1 (merge commit 1687de4, 2026-06-22). The run
+> proceeded as written (F1 → F6 → F3 → F2 → F4 → F5 → F7) to the recommended ship target; living docs
+> were reconciled afterward in commit 1e8c468. Preserved as-is as a historical execution record — the
+> forward-looking sections below (Decisions Needing Sign-off, Definition of Done) are not rewritten.
+
 ## Overview
 
 This is the **execution companion** to `SPEC-ui-overhaul.md`. The spec defines *what* the seven-feature

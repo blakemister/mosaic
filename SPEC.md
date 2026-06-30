@@ -10,7 +10,10 @@
 > (realpath-confined), and a Monaco editor node — on the same mixed-DPI canvas; the terminal is now one
 > `kind` among several, behind a versioned (1→2) persistence migration. See **"v-next: Owned Nodes
 > (Tier-1)"** below; design-panel + spike rationale in `tasks/vnext-decision.md`, new bug-classes in
-> `tasks/lessons.md` #17–#23. (Deferred: browser gesture pass-through, editor save — see `tasks/todo.md`.)
+> `tasks/lessons.md` #17–#28. **Post-v-next UI-gap closures (this branch):** node + canvas removal
+> (✕ affordances + main-side resource teardown), minimap click-to-recenter, editor Ctrl+S save-to-disk,
+> and browser nav chrome (address bar + back/forward/reload + loading) — `tasks/vnext-ui-gap-roadmap.md`.
+> (Deferred: browser gesture pass-through — see `tasks/todo.md`.)
 > Living document — reconciled to the code at each post-mortem; see `tasks/lessons.md` for the gotchas
 > log and the git log for fix rationale.
 
@@ -218,29 +221,37 @@ and the guest security guards install cleanly.
 
 ### Lifecycle, security & IPC (the owned-node template)
 
-- **Lifecycle keyed to the entity, copied from `PtyManager`** (lessons #7): every owned resource —
-  browser `WebContents`, file-browser `FSWatcher`, editor `ITextModel` — is keyed to **node id** with
-  **idempotent create**, **benign-race mutate** (warn on unknown id, never throw), `destroy(id)` **only
-  on explicit `removeNode`**, and a central `destroyAll()` wired once at `before-quit`. **A pane unmount
-  (monitor reassignment, pan-out, window close) NEVER destroys the resource.** The editor's
-  authoritative `ITextModel` stays renderer-side and is **synchronously** serialized (text + dirty +
-  undo) into a main-held blob keyed to node id on unmount — no debounce window — so reassignment loses
-  no unsaved edits.
+- **Lifecycle keyed to the entity, not the mount** (lessons #7, #23): each kind manages its owned
+  resource by **node id**, created on `addNode` and destroyed on explicit **`removeNode`** — **a pane
+  unmount (monitor reassignment, pan-out, window close) NEVER destroys it.** The browser `WebContents`
+  follows the `PtyManager` shape verbatim (`WebContentsViewManager`: idempotent create, benign-race
+  mutate — warn on unknown id, never throw — `destroy(id)` only on `removeNode`, `destroyAll()` once at
+  `before-quit`); an explicit node-close `removeNode` tears the node's resource down in main (kill the
+  terminal's PTY, destroy the browser view). The file-browser is **stateless** (read-on-demand IPC, no
+  `FSWatcher`, nothing to reap). The editor's authoritative `ITextModel` lives **renderer-side** in a
+  module-scope map that outlives a pane unmount (buffer + undo survive reassignment within a window) and
+  is disposed only when the node is removed, by one module-scope store subscription — never serialized to
+  main; unsaved edits reach disk explicitly via Ctrl+S (below), not by auto-persistence.
 - **Guest web-view security** (the existing `webPreferences` cover only the *trusted* Mosaic renderer):
   the browser `WebContentsView` gets `contextIsolation:true`, `sandbox:true`, `nodeIntegration:false`,
-  **no `mosaic` preload**, `setWindowOpenHandler(() => ({ action:'deny' }))`, a `will-navigate` guard,
-  and **every navigate validated to `http(s)`** (reject `file:`/`javascript:`) before `loadURL`.
-- **IPC** adds additive `BrowserChannel`/`FilesChannel`/`EditorChannel` blocks mirroring `PtyChannel`
-  exactly (`domain:verb` `as const` + derived union, invoke/handle + send/on) in the one contract
-  `shared/types.ts`. The PTY template has **zero runtime payload validation** — the new kinds close that
-  gap with **zero-dep hand-written guards** (`shared/ipc-guards.ts`: `assertHttpUrl`, `assertConfinedPath`
-  via `path.resolve` + allowed-root confinement, `isDipRect`, …), themselves pure-unit-tested. **Monaco
+  **no `mosaic` preload**, `setWindowOpenHandler(() => ({ action:'deny' }))`, `will-navigate` **and**
+  `will-redirect` guards, and **every navigate validated to `http(s)`** (reject `file:`/`javascript:`)
+  before `loadURL`. All guest views share one isolated session **partition** (`guest:browser`) that
+  denies every permission request and blocks downloads (lessons #22).
+- **IPC** adds additive `BrowserChannel`/`FilesChannel` blocks mirroring `PtyChannel` exactly
+  (`domain:verb` `as const` + derived union, invoke/handle + send/on) in the one contract
+  `shared/types.ts` — the editor has **no channel of its own** (it reads AND saves through `FilesChannel`:
+  `files:read-file` / `files:write`), and the browser's nav verbs (`browser:go-back`/`-forward`/`reload`/
+  `navigate`) steer an existing view by id. The PTY template has **zero runtime payload validation** — the
+  new kinds close that gap with **zero-dep hand-written guards** (`shared/ipc-guards.ts`: `assertHttpUrl`,
+  `isDipRect`, …, plus `assertConfinedPath` in `main/path-guard.ts` via `fs.realpathSync` real-path
+  confinement — lessons #17, NOT a lexical `path.resolve`), themselves pure-unit-tested. **Monaco
   is the one new dependency** (renderer `devDependencies`, workers resolving under the packaged path,
   lesson #15); a schema lib (zod) fails the necessity check.
 
 ### Persistence migration (VERSION 1 → 2, never reject)
 
-Nodes are not persisted today (re-seeded each launch). v-next persists per-kind restorable state
+Before v-next, nodes were re-seeded each launch and not persisted. v-next persists per-kind restorable state
 (browser `url`, files `cwd`, editor `path`), so `PersistedLayout` gains `nodes` and `VERSION` bumps to
 **2**. `loadLayout` is rewritten from reject-on-mismatch to a **per-version ladder**: a `version === 1`
 file is **ACCEPTED** (it must NOT `return null` — that would wipe every existing user's assignments +
@@ -423,17 +434,21 @@ spawn(req: PtySpawnRequest): void {              // { id, cols, rows, shell?, cw
    same `worldContainerTransform`). It **pans/zooms with the canvas at `scaleFactor = 1.25`**, tracks the
    focal-zoom tween without lag (pushed from both the React render path and `applyFrame`), and
    **survives monitor reassignment with page state intact** (idempotent create, never killed on
-   unmount, central `destroyAll` at quit). Guest security: no `mosaic` preload, deny `window.open`,
-   `will-navigate` confined to `http(s)`.
+   unmount, central `destroyAll` at quit). A DOM **nav row** above the overlay drives it — back/forward/
+   reload + an address bar (`browser:navigate`, http(s)-revalidated) + a real loading spinner — and the
+   overlay is inset below the row (`HEADER_H + BROWSER_NAV_H`). Guest security: no `mosaic` preload, deny
+   `window.open`, `will-navigate`/`will-redirect` confined to `http(s)`, isolated `guest:browser` session.
 9. **File-browser node:** a renderer-DOM tree navigates the real filesystem (every path payload
-   `path.resolve`'d + confined to an allowed root, `fs` errors propagated not swallowed) and **opens a
+   `fs.realpathSync`-canonicalised + confined to an allowed root in `main/path-guard.ts`, so a junction
+   escaping the root is rejected — lessons #17; `fs` errors propagated not swallowed) and **opens a
    file into an editor node**; it rides the canonical CSS transform like the terminal (no native bounds).
 10. **Editor node (Monaco):** edits text and reflows on node resize (`editor.layout()`); the
-    `ITextModel` (buffer + undo + dirty flag) is keyed to node id and **survives unmount** (dispose the
-    view, keep the model) so monitor reassignment loses no unsaved edits; clicks land on the correct
-    character at `zoom ∈ {0.5, 2}` (Monaco `layout()` reconciled with the canonical zoom — an intra-node
-    reconcile, not a second transform). Monaco bundled into the renderer; workers resolve under the
-    packaged path.
+    `ITextModel` (buffer + undo) is keyed to node id and **survives unmount** (dispose the view, keep the
+    model) so monitor reassignment loses no unsaved edits within a window. **Ctrl+S** (the `mosaic.save`
+    action) writes the buffer to disk through the confined `files:write` IPC, and a corner dot tracks
+    unsaved state via Monaco's `alternativeVersionId`. Clicks land on the correct character at
+    `zoom ∈ {0.5, 2}` (Monaco `layout()` reconciled with the canonical zoom — an intra-node reconcile,
+    not a second transform). Monaco bundled into the renderer; workers resolve under the packaged path.
 11. **Mixed-DPI invariant for new kinds:** `tests/e2e/dpi-alignment.spec.ts` proves every world point of
     every node kind collapses onto one continuous, uniform-physical-size line across the 125% seam at
     `zoom ∈ {0.5, 1, 2}`, `offset ≠ 0`. For the browser node the assertion reads the **main-computed**

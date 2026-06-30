@@ -1,6 +1,8 @@
 # Mosaic v-next — Phase 1 Architecture Decision (design panel + spike)
 
 > Binding decision for the owned-node render fork. Spike empirically validated option (a) setBounds math on Electron 42.4.1/Win11 (bounds landed exactly at the hand-computed prediction incl. negative-x seam clip; view interactive; security guards install). HYBRID chosen.
+>
+> **As-built note (added during doc reconciliation):** the HYBRID fork shipped as decided; a few sub-decisions below were REFINED during the build (this record is preserved as the pre-implementation snapshot). The editor has no `EditorChannel`/`EditorManager` — it reads AND saves through `FilesChannel` (`files:read-file` / `files:write`), with the `ITextModel` kept renderer-side (no main-held blob). The files node shipped **stateless** (no `FSWatcher`). FS confinement uses `fs.realpathSync` real-path canonicalisation, not lexical `path.resolve` (a junction-escape fix — `tasks/lessons.md` #17). See `SPEC.md` § v-next for the as-built design.
 
 ## DECISION (the fork, resolved)
 

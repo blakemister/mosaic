@@ -5,6 +5,12 @@
 > never touched `main`. Companion docs: `SPEC.md` (§ v-next), `tasks/vnext-decision.md` (architecture),
 > `tasks/lessons.md` #17–#23, `tasks/plan.md`/`todo.md` (M5).
 
+> _NOTE (added after the run): this is a point-in-time snapshot; follow-ups have since shipped on
+> `feat/vnext-tier1` — node/canvas removal (595c067), minimap click-to-recenter (191a967), editor
+> save-to-disk (58ef709), and browser nav chrome (a65cef7) — so several **Deferred** / **Residual
+> risk** items below (notably editor save-to-disk) are now DONE. See `tasks/vnext-ui-gap-roadmap.md`
+> for current status._
+
 ## What shipped
 
 A generic typed-node model and three first-class **owned** interactive node kinds on the mixed-DPI

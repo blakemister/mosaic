@@ -355,3 +355,86 @@ never on unmount (`095d5a4`).
 **Guardrail:** tie a node's long-lived resource to its ENTITY (node id) with idempotent create + central
 reap, and drive create/destroy from the node lifecycle (add/remove), NOT the component mount/unmount.
 A placeholder unmount must NEVER tear down the resource. (memory: `node-pty-electron-abi` lineage.)
+
+### 24. A native overlay is OS-composited ABOVE the DOM — chrome must INSET the view, not paint over it
+**Symptom:** the browser node's new DOM nav row (back/forward/reload + address bar + spinner) rendered into
+the node body but the native page pixels drew straight over it — the row was in the DOM yet invisible,
+unclickable, with no region the user could steer the view from.
+**Root cause:** a browser node's real pixels are an out-of-process `WebContentsView` overlay (#19, #23),
+which Electron OS-composites ABOVE the renderer's DOM, not within it. DOM chrome painted in the same screen
+rect the view covers is simply occluded — z-index, stacking context, and DOM pointer-events are all powerless
+against an OS-composited surface. Nav chrome can only live in a region the view does NOT cover. This is the
+dual of #13 (a DOM bar must not block the canvas) one layer down: here a native view blocks DOM.
+**Fix:** `a65cef7` — the overlay's top inset became `HEADER_H + BROWSER_NAV_H` for a browser node (vs
+`HEADER_H` for every other kind): `CanvasView` passes the larger inset to `overlayBounds`, and `BrowserPane`
+paints its nav row into exactly that freed `BROWSER_NAV_H` strip (a new `src/shared/canvas.ts` constant, 30px,
+co-located with `HEADER_H` because both the inset math and the row height must agree). Below the row the body
+stays transparent so the view shows through. `browser-node.spec`'s overlay-invariant assertion moved to the
+new inset; `dpi-alignment` pins only `term-*`, so it was unaffected.
+**Guardrail:** an OS-composited native view sits ABOVE the DOM unconditionally — to show ANY chrome over a
+node backed by one, INSET the view by the chrome's height and paint the chrome into the freed region; never
+rely on DOM stacking to layer over a `WebContentsView`. Keep the inset constant and the chrome's own height as
+ONE shared number so they can't drift. (memory: `native-overlay-insets-dom-chrome`.)
+
+### 25. A new header affordance reshapes test hit-targets — the ✕ stole raise.spec's header click
+**Symptom:** after the kind-agnostic node-close ✕ landed, `raise.spec`'s header-right clicks started CLOSING
+the node under test instead of raising it — the test removed its own target mid-assertion.
+**Root cause:** the ✕ button is `marginLeft:'auto'`, so it owns the header's far-right corner. `raise.spec`
+clicked the header strip at `box.width - 12` to bring a node forward — that x now lands squarely on the ✕,
+which dispatches `removeNode`. The affordance silently moved the hit-target the test had hard-coded; nothing
+about the raise logic changed, the click just hit a newer control sitting where the test reached.
+**Fix:** `72ab90c` — moved the raise clicks to `box.width - 40` (left of the ✕, still on the exposed header
+strip), matching the inset `canvas-sync`/`dpi-alignment` already use for the same reason. The ✕ owns the
+corner; the rest of the header still drags/raises.
+**Guardrail:** any new corner/edge affordance on a shared surface reshapes the hit-target map for every
+coordinate-hard-coded e2e that clicks that surface — re-audit each `box.width - N` (and the like) when you add
+one, and converge sibling specs onto one shared safe inset rather than per-spec magic numbers. A click test
+that targets a strip by raw offset is fragile to exactly this; prefer aiming at a stable sub-region.
+
+### 26. Editor save must be gated on a clean saved-baseline — a scratch/failed-load buffer can't truncate the file
+**Symptom (designed-out):** Ctrl+S on a path-less scratch buffer, or on a buffer whose initial disk read
+FAILED (its content is an error-comment placeholder), would otherwise have written that buffer to disk —
+overwriting a real file's contents with an empty scratch or an error message we never actually loaded.
+**Root cause:** the naive save writes `model.getValue()` to `node.path`. But a freshly-spawned editor model
+may have no path at all (scratch), or may hold an error placeholder because the load rejected — in both cases
+there is no trustworthy on-disk baseline, so writing the live buffer would truncate/clobber the target.
+**Fix:** `58ef709` — `save` is gated on `editorPath && SAVED_VERSION.has(id)`: a node id only gets a
+`SAVED_VERSION` baseline once its content has been SUCCESSFULLY loaded from disk (the loaded content is set as
+the baseline, which also enables save). A scratch buffer (no path) and a failed-load error buffer (no baseline
+entry) therefore can never write. The dirty dot compares Monaco's `alternativeVersionId` against that same
+baseline, so undo-to-saved clears it. A write failure is logged, never swallowed.
+**Guardrail:** gate a write-back on proof of a clean origin read, not merely on "the buffer has content" — a
+buffer you couldn't load is not a buffer you may save over. Make "successfully loaded from disk" the SAME
+sentinel that both enables the save path and seeds the dirty baseline, so the two can't disagree.
+
+### 27. A leftover far-flung test node polluted the minimap fit-span — cross-test node hygiene
+**Symptom:** an e2e that spawned a node ~world 100k left it on the canvas; a LATER minimap test then read a
+fit-span stretched to enclose that distant node, making its click-to-recenter marker math pixel-imprecise and
+flaky.
+**Root cause:** the minimap fits a frame over the UNION of monitors, every node, and the viewport (F5-D4). One
+far-out node spawned by an earlier test and never removed inflates that union enormously, so every marker in a
+later test compresses toward a point — a real cross-test leak through shared canvas state, not a minimap bug.
+The spawn test passed in isolation; the damage only showed in whatever ran after it.
+**Fix:** `191a967` — the spawn test now `removeNode`s the node it created (and the recenter test removes its
+own `mm-rc` node), so neither leaks into a successor's fit-span. The new click-to-recenter test, which clicks a
+marker and asserts the node lands at window center, depends on a tight, unpolluted span.
+**Guardrail:** a test that mutates shared, persisted canvas state (spawning a node, especially a far-flung one)
+MUST clean up after itself — a leftover node is a silent dependency on test order for anything that later reads
+aggregate geometry (fit-spans, bounding unions, minimaps). Spawn-and-remove, don't spawn-and-leave.
+
+### 28. The address-bar draft must be focus-gated, or an incoming state push clobbers what you're typing
+**Symptom:** typing a URL into the browser node's address bar, a `browser:state` push (title/url/nav-flag
+update from the live view) would arrive mid-keystroke and overwrite the field with the page's current url,
+eating the user's input.
+**Root cause:** the address bar is a controlled input whose value mirrors the live view's url, and
+`browser:state` pushes land asynchronously and often (every navigation step, load event, title change). A naive
+effect that copies `state.url` into the draft on every push fights the user for the field whenever one arrives
+while typing.
+**Fix:** `a65cef7` — an `editing` flag (set on the input's `onFocus`, cleared on `onBlur`) gates the mirror:
+`useEffect(() => { if (!editing) setDraft(state?.url ?? ''); }, [state?.url, editing])`. While the user is
+editing, incoming pushes do NOT touch the draft; on submit, `editing` stays true so the field keeps focus and
+isn't clobbered until the user clicks away, at which point it resyncs to the live url. (Submit still routes
+`bare → https://` and main re-validates http(s), so the draft can't reach a privileged scheme — see #22/#21.)
+**Guardrail:** a controlled input that mirrors an asynchronously-pushed source of truth must suppress the
+mirror WHILE the user is editing (a focus/editing flag) — otherwise the live feed and the user's keystrokes
+race for the field. Resync from the source only on blur, never mid-edit.

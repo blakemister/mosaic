@@ -246,7 +246,7 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
 
 - [x] **T5.3 — Zero-dep IPC validation guards**
   - Acceptance: `shared/ipc-guards.ts` provides pure guards — `assertHttpUrl` (reject non-`http(s)`),
-    `assertConfinedPath` (`path.resolve` + allowed-root confinement, reject `..` escapes), `isDipRect`,
+    `assertConfinedPath` (`fs.realpathSync` real-path + allowed-root confinement, reject `..`/junction escapes — lessons #17), `isDipRect`,
     and per-request type guards; every new IPC handler validates its payload at the boundary (the PTY
     template validates nothing). No new dependency (a schema lib fails the §1 necessity check).
   - Verify: unit tests assert `assertHttpUrl('javascript:…')` and `assertConfinedPath('../../etc')` throw
@@ -332,12 +332,15 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   - Acceptance: Monaco added as the one new dep (renderer `devDependencies`, workers resolving under the
     packaged path); an `editor` node edits text and reflows on resize (`editor.layout()`); the
     `ITextModel` (buffer + undo + dirty) is keyed to node id and **survives unmount** (dispose the view,
-    keep the model — synchronously serialized to a main-held blob, no debounce) so reassignment loses no
-    edits; clicks land on the correct character at `zoom ∈ {0.5, 2}` (layout reconciled with canonical zoom).
+    keep the model in a renderer-side module-scope map — reaped by a store subscription on `removeNode`,
+    NOT serialized to main) so reassignment within a window loses no edits; clicks land on the correct
+    character at `zoom ∈ {0.5, 2}` (layout reconciled with canonical zoom). *(Save-to-disk landed later —
+    Ctrl+S → `files:write`, `58ef709`; see the Post-M5 section below.)*
   - Verify: `/verify` — type, reassign the monitor mid-edit, confirm no characters lost + dirty intact;
     click-accuracy at zoom 0.5 and 2; `npm run package` proves the workers load packaged.
-  - Files: `src/renderer/editor/EditorPane.tsx`, `src/main/editor-manager.ts`, `src/main/ipc.ts`,
-    `src/shared/types.ts`, `package.json`.
+  - Files: `src/renderer/editor/EditorPane.tsx`, `src/renderer/editor/editor-model.ts`,
+    `src/renderer/editor/monaco-setup.ts`, `src/main/ipc.ts`, `src/shared/types.ts`, `package.json`.
+    (No `main/editor-manager.ts` was needed — the model lives renderer-side, reads via `FilesChannel`.)
 
 ### M5.6 — Multi-node integration + mixed-DPI / spanning regression (after M5.3 / 5.4 / 5.5)
 
@@ -373,9 +376,14 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   guest view) is fully locked; this is defense-in-depth for the trusted renderer. Add a global
   `web-contents-created` pin that distinguishes host (app-origin only) vs guest (http(s)) + a renderer
   CSP that doesn't break Monaco's blob: workers. (First security item next tier.)
-- [ ] **Editor save-to-disk** — the editor edits in-memory only (no write IPC by design this run). Add a
-  confined `files:write` + a dirty-state affordance; until then show a "no save yet" hint in the editor
-  chrome so a user doesn't lose edits on remove.
+- [x] **Editor save-to-disk** (`58ef709`) — Ctrl+S (the Monaco action `mosaic.save`) writes the buffer
+  through a confined `files:write` IPC (`FilesManager.writeFile`, same realpath confinement gate as a
+  read, 2 MB cap); a corner dirty dot tracks unsaved state via Monaco's `alternativeVersionId` vs the
+  last-saved baseline (undo-to-saved clears it); a path-less scratch buffer and a failed-load error
+  buffer can never write. A `MOSAIC_FILES_ROOT` env test-seam (mirrors `MOSAIC_FAKE_DISPLAYS`) points the
+  files root at a temp dir for `tests/e2e/editor-save.spec.ts`; `tests/unit/files-manager.test.ts` covers
+  the manager. Files: `src/main/files-manager.ts`, `src/main/ipc.ts`, `src/renderer/editor/EditorPane.tsx`,
+  `src/shared/types.ts`, `src/preload/api.ts`.
 - [ ] **C1 Monaco lazy-load** — Monaco adds ~28 MB to the renderer (ts.worker ~13 MB) parsed at every
   window boot. `React.lazy` the EditorPane + monaco-setup, or drop the language workers (editor-only).
 - [ ] **Cross-window drag-handoff e2e + files→editor open-handoff e2e** — both features work in-app and
@@ -387,6 +395,43 @@ See `tasks/plan.md` for the dependency graph, checkpoints, and parallelization.
   scale, so this is added coverage not a known gap).
 - [ ] **Cross-window editor read-dedup** — two windows of a shared canvas each `readFile` an editor's
   path (benign, idempotent, independent per-process models); dedup needs main-side coordination.
+
+### Post-M5 owned-node UI-gap closures (landed on `feat/vnext-tier1`)
+
+- [x] **Node + canvas removal** (`595c067`)
+  - Acceptance: a kind-agnostic ✕ close button on every node header (`closeButtonStyle`) dispatches the
+    existing `removeNode` action; on `removeNode`, MAIN now tears down the node's owned resource — kills
+    the terminal's PTY and destroys the browser `WebContentsView` (the editor's renderer-side `ITextModel`
+    is reaped separately by its own module-scope store subscription when the node disappears) — and ends an
+    in-flight drag if it was the dragged node (explicit close ONLY; a monitor reassignment / pane unmount
+    NEVER tears down). A new reducer action `removeCanvas { canvasId, reassignTo }` + its IPC guard, fired
+    by a ✕ on each AppBar canvas chip (shown only when >1 canvas exists): the canvas's monitors fall back
+    to another canvas, its camera is dropped, and its nodes (and their PTYs/views) are removed.
+  - Verify: `typecheck + lint + test` green; explicit close kills the resource, reassignment does not.
+  - Files: `src/renderer/canvas/CanvasView.tsx`, `src/renderer/shell/AppBar.tsx`, `src/shared/canvas.ts`,
+    `src/main/ipc.ts`.
+
+- [x] **Minimap click-to-recenter** (`191a967`)
+  - Acceptance: clicking inside the minimap box recenters THIS window's camera on the world point under
+    the click (shared per-canvas camera, so every window of the canvas follows), suppressed while locked.
+    `fitWorldRects` gained an `unproject` inverse so the click maps back through the SAME frame as the
+    rects.
+  - Verify: manual — click the map, the viewport recenters and tracks across the canvas's windows.
+  - Files: `src/shared/geometry.ts`, `src/renderer/canvas/Minimap.tsx`.
+
+- [x] **Browser nav chrome** (`a65cef7`)
+  - Acceptance: a DOM nav row above the native overlay — back/forward (disabled per the broadcast
+    `canGoBack`/`canGoForward`), reload, an address bar (bare `example.com` → `https://`), and a spinner.
+    New IPC verbs `browser:go-back` / `-forward` / `reload` / `navigate` steer an EXISTING view by id
+    (`navigate` re-validates `http(s)` at BOTH the IPC boundary AND the manager); the view LIFECYCLE stays
+    main-driven (create/destroy on add/`removeNode`) — these verbs never create or destroy a view. Per-id
+    `loading` is now wired to `did-start-loading`/`did-stop-loading` (was a hardcoded `false`). The native
+    `WebContentsView` is inset by `HEADER_H + BROWSER_NAV_H` (a new `shared/canvas.ts` constant) so the nav
+    row stays visible.
+  - Verify: manual — navigate a browser node by the address bar; back/forward reflect history; the spinner
+    tracks load; the overlay is inset below the nav row.
+  - Files: `src/renderer/browser/BrowserPane.tsx`, `src/main/web-contents-view-manager.ts`,
+    `src/main/ipc.ts`, `src/shared/types.ts`, `src/shared/canvas.ts`.
 
 ---
 

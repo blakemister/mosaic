@@ -1,5 +1,8 @@
 # Spec: Mosaic UI Overhaul — Liquid Glass + Canvas Interactions
 
+> SHIPPED in PR #1 (merge 1687de4, branch feat/ui-overhaul). This is the original design spec,
+> retained as a historical record; the wording below predates implementation.
+>
 > STATUS: v1.0 — all open questions resolved; ready for planning. Companion to SPEC.md (the
 > as-built product spec), which remains authoritative for the multi-monitor engine, PTY lifecycle,
 > and persistence this overhaul builds on.
