@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic v-next — Architecture Decision
+description: The v-next owned-node render-fork architecture decision (design panel + spike) — HYBRID chosen.
+visibility: private
+up: /tasks/_index.md
+created: 2026-06-24
+updated: 2026-07-01
+---
 # Mosaic v-next — Phase 1 Architecture Decision (design panel + spike)
 
 > Binding decision for the owned-node render fork. Spike empirically validated option (a) setBounds math on Electron 42.4.1/Win11 (bounds landed exactly at the hand-computed prediction incl. negative-x seam clip; view interactive; security guards install). HYBRID chosen.

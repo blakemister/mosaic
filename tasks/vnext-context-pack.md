@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic v-next — Context Pack
+description: The v-next Phase-0 GROUND context pack — the ground-truth inputs for the autonomous owned-nodes run.
+visibility: private
+up: /tasks/_index.md
+created: 2026-07-01
+updated: 2026-07-01
+---
 # Mosaic v-next — Context Pack (Phase 0 GROUND output)
 
 ## A. The current model & exactly what must generalize

@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic UI Overhaul — Spec
+description: Design spec for the Mosaic UI overhaul — liquid-glass chrome and six canvas interactions (shipped in PR #1).
+visibility: private
+up: /_index.md
+created: 2026-06-22
+updated: 2026-07-01
+---
 # Spec: Mosaic UI Overhaul — Liquid Glass + Canvas Interactions
 
 > SHIPPED in PR #1 (merge 1687de4, branch feat/ui-overhaul). This is the original design spec,

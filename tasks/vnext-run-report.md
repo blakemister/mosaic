@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic v-next — Run Report
+description: The run report for the v-next Tier-1 owned-nodes autonomous milestone.
+visibility: private
+up: /tasks/_index.md
+created: 2026-06-25
+updated: 2026-07-01
+---
 # Mosaic v-next — Tier-1 Owned-Nodes Run Report
 
 > Autonomous run on `feat/vnext-tier1` (branched off `main @ 0a1a08f`). Pipeline: Phase 0 Ground →

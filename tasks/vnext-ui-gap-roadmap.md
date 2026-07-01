@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic — Backend↔UI Gap Roadmap
+description: Roadmap of backend capabilities that lacked UI — the node-removal and UI-gap follow-ups.
+visibility: private
+up: /tasks/_index.md
+created: 2026-06-25
+updated: 2026-07-01
+---
 # Mosaic — Backend↔UI Gap Roadmap
 
 > From the `mosaic-backend-ui-gap-audit` workflow (3 readers + synthesis): capabilities the

@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic — Lessons & Gotchas
+description: The Mosaic gotchas log — numbered bug-classes and the guardrails that killed them.
+visibility: private
+up: /tasks/_index.md
+created: 2026-06-19
+updated: 2026-07-01
+---
 # Mosaic — Lessons & Gotchas
 
 Hard-won fixes from the build, so we catch these classes of bug faster (or never make

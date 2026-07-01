@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic — Product Spec
+description: The as-built product spec for Mosaic — the multi-monitor infinite-canvas Claude Code workspace and its owned-node model.
+visibility: private
+up: /_index.md
+created: 2026-06-18
+updated: 2026-07-01
+---
 # Spec: Mosaic — Multi-Monitor Infinite Canvas for Claude Code
 
 > Product name: **Mosaic** (package `mosaic`; `APP_NAME` in `src/shared/constants.ts`).

@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic v-next — Master Prompt
+description: The v-next master prompt — the binding contract for the autonomous owned-nodes run.
+visibility: private
+up: /tasks/_index.md
+created: 2026-07-01
+updated: 2026-07-01
+---
 # Mosaic v-next — Master Prompt (autonomous run: "the strongest version Windows permits")
 
 > This is an **operational prompt**, not documentation. It is the standing instruction for a

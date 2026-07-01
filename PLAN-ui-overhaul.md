@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic UI Overhaul — Execution Plan
+description: The autonomous execution plan for the Mosaic UI overhaul (shipped in PR #1).
+visibility: private
+up: /_index.md
+created: 2026-06-22
+updated: 2026-07-01
+---
 # Plan: Mosaic UI Overhaul — Autonomous Execution
 
 > STATUS: SHIPPED — executed and merged to main via PR #1 (merge commit 1687de4, 2026-06-22). The run

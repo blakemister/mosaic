@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic — Implementation Plan
+description: The Mosaic implementation plan — dependency graph, checkpoints, and the as-built coordinate model.
+visibility: private
+up: /tasks/_index.md
+created: 2026-06-18
+updated: 2026-07-01
+---
 # Implementation Plan: Mosaic — Multi-Monitor Infinite Canvas
 
 Derived from `SPEC.md`. **Implemented through M4** — M3 (incl. post-Checkpoint-C hardening T3.7

@@ -1,3 +1,12 @@
+---
+type: reference
+title: Mosaic — Task List
+description: The Mosaic task list — dependency-ordered, per-task Acceptance / Verify / Files, checked off as shipped.
+visibility: private
+up: /tasks/_index.md
+created: 2026-06-18
+updated: 2026-07-01
+---
 # Mosaic — Task List
 
 Dependency-ordered. Each task: **Acceptance** (true when done) · **Verify** (how to confirm) ·
