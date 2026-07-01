@@ -8,3 +8,19 @@ playwright-report/
 test-results/
 *.log
 .DS_Store
+
+# Secrets & credentials (okf-conform, 2026-07-01). Anchored patterns only — broad
+# *secret*/*token* substring globs are intentionally omitted so they can't ignore
+# legitimate source in this code repo. The content scan is the primary guard.
+.env*
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+id_rsa*
+.npmrc
+.netrc
+*.tfvars
+credentials*.json
+*service-account*.json
